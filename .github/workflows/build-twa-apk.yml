@@ -68,16 +68,45 @@ jobs:
       - name: Install Bubblewrap CLI
         run: npm install -g @bubblewrap/cli
 
-      - name: Generate signing keystore (ephemeral if no secrets configured)
+      - name: Restore fixed keystore from Secrets or generate ephemeral
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p twa-build
-          keytool -genkeypair -v \
-            -keystore twa-build/android.keystore \
-            -alias android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass inventorypro123 -keypass inventorypro123 \
-            -dname "CN=InventoryPro, OU=Mobile, O=InventoryPro, L=Local, ST=NA, C=US"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Restoring fixed signing keystore from GitHub Secrets..."
+            echo "$KEYSTORE_BASE64" | base64 --decode > twa-build/android.keystore
+            SIGNING_ALIAS="${KEY_ALIAS:-android}"
+            SIGNING_STORE_PASS="${KEYSTORE_PASSWORD:-inventorypro123}"
+            SIGNING_KEY_PASS="${KEY_PASSWORD:-$SIGNING_STORE_PASS}"
+          else
+            echo "KEYSTORE_BASE64 not set; generating ephemeral signing keystore..."
+            SIGNING_ALIAS="android"
+            SIGNING_STORE_PASS="inventorypro123"
+            SIGNING_KEY_PASS="inventorypro123"
+            keytool -genkeypair -v \
+              -keystore twa-build/android.keystore \
+              -alias "$SIGNING_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$SIGNING_STORE_PASS" -keypass "$SIGNING_KEY_PASS" \
+              -dname "CN=InventoryPro, OU=Mobile, O=InventoryPro, L=Local, ST=NA, C=US"
+          fi
+
+          echo "SIGNING_ALIAS=$SIGNING_ALIAS" >> "$GITHUB_ENV"
+          echo "SIGNING_STORE_PASS=$SIGNING_STORE_PASS" >> "$GITHUB_ENV"
+          echo "SIGNING_KEY_PASS=$SIGNING_KEY_PASS" >> "$GITHUB_ENV"
           ls -la twa-build/android.keystore
+
+      - name: Print signing certificate SHA-256 fingerprint
+        run: |
+          echo "=== Certificate SHA-256 Fingerprint (for assetlinks.json) ==="
+          keytool -list -v \
+            -keystore twa-build/android.keystore \
+            -alias "$SIGNING_ALIAS" \
+            -storepass "$SIGNING_STORE_PASS" | grep -E "Alias name:|SHA256:" || true
 
       - name: Initialize & Build TWA APK
         working-directory: twa-build
@@ -131,7 +160,7 @@ jobs:
               splashScreenFadeOutDuration: 300,
               signingKey: {
                 path: "./android.keystore",
-                alias: "android"
+                alias: process.env.SIGNING_ALIAS || "android"
               },
               appVersionName: "1.0.0",
               appVersionCode: 1,
@@ -191,9 +220,9 @@ jobs:
           echo "Signing APK with apksigner..."
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks "./android.keystore" \
-            --ks-key-alias "android" \
-            --ks-pass "pass:inventorypro123" \
-            --key-pass "pass:inventorypro123" \
+            --ks-key-alias "$SIGNING_ALIAS" \
+            --ks-pass "pass:$SIGNING_STORE_PASS" \
+            --key-pass "pass:$SIGNING_KEY_PASS" \
             --out "./inventorypro-release-signed.apk" \
             "./inventorypro-aligned.apk"
 
