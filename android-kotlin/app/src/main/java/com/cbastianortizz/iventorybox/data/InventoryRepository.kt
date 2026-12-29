@@ -9,9 +9,10 @@ import java.util.UUID
 
 @Serializable
 data class InventoryBackupPayload(
-    val version: Int = 1,
+    val version: Int = 2,
     val app: String = "IventoryBOX",
     val exportedAt: Long = System.currentTimeMillis(),
+    val boxes: List<StorageBox> = emptyList(),
     val items: List<InventoryItem>,
     val movements: List<StockMovement> = emptyList()
 )
@@ -19,6 +20,7 @@ data class InventoryBackupPayload(
 class InventoryRepository(private val db: IventoryDatabase) {
     private val itemDao = db.itemDao()
     private val movementDao = db.movementDao()
+    private val boxDao = db.boxDao()
 
     private val json = Json {
         prettyPrint = true
@@ -27,6 +29,8 @@ class InventoryRepository(private val db: IventoryDatabase) {
     }
 
     fun observeAllItems(): Flow<List<InventoryItem>> = itemDao.observeAll()
+
+    fun observeAllBoxes(): Flow<List<StorageBox>> = boxDao.observeAll()
 
     fun searchItems(query: String): Flow<List<InventoryItem>> {
         val cleaned = query.trim().removePrefix("#")
@@ -52,6 +56,46 @@ class InventoryRepository(private val db: IventoryDatabase) {
         return itemDao.findAllByQr(normalized)
     }
 
+    suspend fun findBoxByQrOrId(code: String): StorageBox? {
+        val normalized = code.trim()
+        if (normalized.isEmpty()) return null
+        return boxDao.findByQrOrId(normalized)
+    }
+
+    suspend fun findItemsInBox(boxName: String): List<InventoryItem> {
+        if (boxName.isBlank()) return emptyList()
+        return itemDao.findByLocationBox(boxName.trim())
+    }
+
+    suspend fun saveBox(
+        id: String? = null,
+        name: String,
+        size: BoxSize,
+        customDimensions: String = "",
+        qrCode: String = "",
+        colorHex: String = "#0D9488",
+        notes: String = ""
+    ): StorageBox {
+        val boxId = id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        val resolvedQr = qrCode.trim().ifEmpty { "inv://c/$boxId" }
+        val box = StorageBox(
+            id = boxId,
+            name = name.trim(),
+            size = size,
+            customDimensions = if (size == BoxSize.PERSONALIZADA) customDimensions.trim() else "",
+            qrCode = resolvedQr,
+            colorHex = colorHex.ifBlank { "#0D9488" },
+            notes = notes.trim(),
+            createdAt = System.currentTimeMillis()
+        )
+        boxDao.upsert(box)
+        return box
+    }
+
+    suspend fun deleteBox(box: StorageBox) {
+        boxDao.delete(box)
+    }
+
     suspend fun saveItem(
         id: String? = null,
         name: String,
@@ -60,7 +104,8 @@ class InventoryRepository(private val db: IventoryDatabase) {
         quantity: Int,
         minStock: Int,
         locationBox: String,
-        notes: String
+        notes: String,
+        photoUri: String? = null
     ): InventoryItem {
         val now = System.currentTimeMillis()
         val itemId = id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
@@ -78,6 +123,7 @@ class InventoryRepository(private val db: IventoryDatabase) {
             minStock = safeMin,
             locationBox = locationBox.trim(),
             notes = notes.trim(),
+            photoUri = photoUri ?: existing?.photoUri,
             updatedAt = now
         )
 
@@ -97,8 +143,11 @@ class InventoryRepository(private val db: IventoryDatabase) {
                     itemName = item.name,
                     type = type,
                     delta = delta,
-                    note = if (existing == null) "Artículo creado (${item.locationBox.ifEmpty { "Sin caja" }})"
-                    else "Artículo actualizado (stock: $safeQty)",
+                    note = if (existing == null) {
+                        "Artículo creado (${item.locationBox.ifEmpty { "Sin caja" }})"
+                    } else {
+                        "Artículo actualizado (stock: $safeQty)"
+                    },
                     createdAt = now
                 )
             )
@@ -140,9 +189,10 @@ class InventoryRepository(private val db: IventoryDatabase) {
 
     suspend fun exportBackupJson(): String {
         val payload = InventoryBackupPayload(
-            version = 1,
+            version = 2,
             app = "IventoryBOX",
             exportedAt = System.currentTimeMillis(),
+            boxes = boxDao.getAllOnce(),
             items = itemDao.getAllOnce(),
             movements = movementDao.getAllOnce()
         )
@@ -158,6 +208,10 @@ class InventoryRepository(private val db: IventoryDatabase) {
             if (replaceExisting) {
                 movementDao.deleteAll()
                 itemDao.deleteAll()
+                boxDao.deleteAll()
+            }
+            if (payload.boxes.isNotEmpty()) {
+                boxDao.upsertAll(payload.boxes)
             }
             itemDao.upsertAll(payload.items)
             if (validMovements.isNotEmpty()) {
@@ -168,10 +222,42 @@ class InventoryRepository(private val db: IventoryDatabase) {
     }
 
     suspend fun seedIfEmpty() {
-        if (itemDao.count() > 0) return
+        val hasItems = itemDao.count() > 0
+        val hasBoxes = boxDao.count() > 0
+        if (hasItems && hasBoxes) return
+
         val now = System.currentTimeMillis()
-        val cajaHerramientasQr = "inv://c/11111111-1111-4111-8111-111111111101"
-        val baldeElectricidadQr = "inv://c/11111111-1111-4111-8111-111111111102"
+        val cajaHerramientasId = "11111111-1111-4111-8111-111111111101"
+        val baldeElectricidadId = "11111111-1111-4111-8111-111111111102"
+        val cajaHerramientasQr = "inv://c/$cajaHerramientasId"
+        val baldeElectricidadQr = "inv://c/$baldeElectricidadId"
+
+        val initialBoxes = listOf(
+            StorageBox(
+                id = cajaHerramientasId,
+                name = "Caja Roja Herramientas",
+                size = BoxSize.MEDIANA,
+                qrCode = cajaHerramientasQr,
+                colorHex = "#DC2626",
+                notes = "Estante superior del garaje",
+                createdAt = now - 6000
+            ),
+            StorageBox(
+                id = baldeElectricidadId,
+                name = "Balde Azul Electricidad",
+                size = BoxSize.GRANDE,
+                qrCode = baldeElectricidadQr,
+                colorHex = "#0284C7",
+                notes = "Bajo la mesa de trabajo",
+                createdAt = now - 5500
+            )
+        )
+
+        if (!hasBoxes) {
+            boxDao.upsertAll(initialBoxes)
+        }
+
+        if (hasItems) return
 
         val initialItems = listOf(
             InventoryItem(

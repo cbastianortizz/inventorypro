@@ -8,6 +8,37 @@ import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+interface StorageBoxDao {
+
+    @Query("SELECT * FROM storage_boxes ORDER BY name ASC")
+    fun observeAll(): Flow<List<StorageBox>>
+
+    @Query("SELECT * FROM storage_boxes WHERE qrCode = :code OR id = :code LIMIT 1")
+    suspend fun findByQrOrId(code: String): StorageBox?
+
+    @Query("SELECT * FROM storage_boxes WHERE name = :name LIMIT 1")
+    suspend fun findByName(name: String): StorageBox?
+
+    @Query("SELECT * FROM storage_boxes ORDER BY name ASC")
+    suspend fun getAllOnce(): List<StorageBox>
+
+    @Query("SELECT COUNT(*) FROM storage_boxes")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(box: StorageBox)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(boxes: List<StorageBox>)
+
+    @Delete
+    suspend fun delete(box: StorageBox)
+
+    @Query("DELETE FROM storage_boxes")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface InventoryItemDao {
 
     @Query("SELECT * FROM inventory_items ORDER BY updatedAt DESC")
@@ -41,6 +72,9 @@ interface InventoryItemDao {
 
     @Query("SELECT * FROM inventory_items WHERE qrCode = :code")
     suspend fun findAllByQr(code: String): List<InventoryItem>
+
+    @Query("SELECT * FROM inventory_items WHERE locationBox = :boxName ORDER BY name ASC")
+    suspend fun findByLocationBox(boxName: String): List<InventoryItem>
 
     @Query("SELECT * FROM inventory_items ORDER BY updatedAt DESC")
     suspend fun getAllOnce(): List<InventoryItem>

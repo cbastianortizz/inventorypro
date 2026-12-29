@@ -67,6 +67,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.cbastianortizz.iventorybox.data.InventoryItem
 import com.cbastianortizz.iventorybox.ui.InventoryViewModel
+import com.cbastianortizz.iventorybox.ui.components.BoxFormDialog
 import com.cbastianortizz.iventorybox.ui.components.HistoryModalDialog
 import com.cbastianortizz.iventorybox.ui.components.ItemFormDialog
 import com.cbastianortizz.iventorybox.ui.components.ScannedQrBottomSheet
@@ -135,8 +136,9 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedTag by viewModel.selectedTag.collectAsStateWithLifecycle()
     val selectedBox by viewModel.selectedBox.collectAsStateWithLifecycle()
-    val showFilters by viewModel.showFilters.collectAsStateWithLifecycle()
+    val lowStockOnly by viewModel.lowStockOnly.collectAsStateWithLifecycle()
     val allItems by viewModel.allItems.collectAsStateWithLifecycle()
+    val storageBoxes by viewModel.storageBoxes.collectAsStateWithLifecycle()
     val filteredItems by viewModel.filteredItems.collectAsStateWithLifecycle()
     val lowStockItems by viewModel.lowStockItems.collectAsStateWithLifecycle()
     val availableBoxes by viewModel.locationBoxes.collectAsStateWithLifecycle()
@@ -150,6 +152,7 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
     }
 
     var showItemDialog by remember { mutableStateOf(false) }
+    var showBoxDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<InventoryItem?>(null) }
     var prefilledQr by remember { mutableStateOf<String?>(null) }
     var showHistoryDialog by remember { mutableStateOf(false) }
@@ -194,7 +197,7 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
         }
     }
 
-    val scannerPaused = scannedSheet != null || showItemDialog || showHistoryDialog
+    val scannerPaused = scannedSheet != null || showItemDialog || showBoxDialog || showHistoryDialog
 
     Scaffold(
         containerColor = Slate50,
@@ -224,16 +227,16 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
                     searchQuery = searchQuery,
                     selectedTag = selectedTag,
                     selectedBox = selectedBox,
-                    showFilters = showFilters,
+                    lowStockOnly = lowStockOnly,
                     availableBoxes = availableBoxes,
                     availableTags = availableTags,
                     filteredItems = filteredItems,
                     lastScan = lastScan,
                     scannerPaused = scannerPaused,
                     onSearchQueryChange = viewModel::onSearchQueryChange,
-                    onToggleFilters = viewModel::toggleFilters,
                     onSelectTag = viewModel::onSelectTag,
                     onSelectBox = viewModel::onSelectBox,
+                    onSetLowStockOnly = viewModel::setLowStockOnly,
                     onClearFilters = viewModel::clearFilters,
                     onQrDetected = viewModel::handleQrDetected,
                     onAdjustStock = { item, delta -> viewModel.adjustStock(item, delta) },
@@ -255,14 +258,17 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
             composable(AppTab.INVENTORY.route) {
                 InventoryScreen(
                     items = filteredItems,
+                    storageBoxes = storageBoxes,
                     searchQuery = searchQuery,
                     selectedBox = selectedBox,
                     selectedTag = selectedTag,
-                    availableBoxes = availableBoxes,
+                    lowStockOnly = lowStockOnly,
                     availableTags = availableTags,
                     onSearchQueryChange = viewModel::onSearchQueryChange,
                     onSelectBox = viewModel::onSelectBox,
                     onSelectTag = viewModel::onSelectTag,
+                    onSetLowStockOnly = viewModel::setLowStockOnly,
+                    onAddNewBox = { showBoxDialog = true },
                     onAddNewItem = {
                         editingItem = null
                         prefilledQr = null
@@ -327,12 +333,23 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
         ItemFormDialog(
             initialItem = editingItem,
             prefilledQr = prefilledQr,
+            storageBoxes = storageBoxes,
+            onCreateBox = { boxName, boxSize, dims, colorHex, boxNotes, onCreated ->
+                viewModel.saveBox(
+                    name = boxName,
+                    size = boxSize,
+                    customDimensions = dims,
+                    colorHex = colorHex,
+                    notes = boxNotes,
+                    onComplete = onCreated
+                )
+            },
             onDismiss = {
                 showItemDialog = false
                 editingItem = null
                 prefilledQr = null
             },
-            onSave = { id, name, qr, tags, qty, minStock, box, notes ->
+            onSave = { id, name, qr, tags, qty, minStock, box, notes, photoUri ->
                 viewModel.saveItem(
                     id = id,
                     name = name,
@@ -341,11 +358,29 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
                     quantity = qty,
                     minStock = minStock,
                     locationBox = box,
-                    notes = notes
+                    notes = notes,
+                    photoUri = photoUri
                 ) {
                     showItemDialog = false
                     editingItem = null
                     prefilledQr = null
+                }
+            }
+        )
+    }
+
+    if (showBoxDialog) {
+        BoxFormDialog(
+            onDismiss = { showBoxDialog = false },
+            onSave = { boxName, boxSize, dims, colorHex, boxNotes ->
+                viewModel.saveBox(
+                    name = boxName,
+                    size = boxSize,
+                    customDimensions = dims,
+                    colorHex = colorHex,
+                    notes = boxNotes
+                ) {
+                    showBoxDialog = false
                 }
             }
         )

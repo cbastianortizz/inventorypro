@@ -14,17 +14,25 @@ class InventoryConverters {
     @TypeConverter
     fun toMovementType(value: String): MovementType =
         runCatching { MovementType.valueOf(value) }.getOrDefault(MovementType.ADJUST)
+
+    @TypeConverter
+    fun fromBoxSize(size: BoxSize): String = size.name
+
+    @TypeConverter
+    fun toBoxSize(value: String): BoxSize =
+        runCatching { BoxSize.valueOf(value) }.getOrDefault(BoxSize.MEDIANA)
 }
 
 @Database(
-    entities = [InventoryItem::class, StockMovement::class],
-    version = 1,
+    entities = [InventoryItem::class, StockMovement::class, StorageBox::class],
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(InventoryConverters::class)
 abstract class IventoryDatabase : RoomDatabase() {
     abstract fun itemDao(): InventoryItemDao
     abstract fun movementDao(): StockMovementDao
+    abstract fun boxDao(): StorageBoxDao
 
     companion object {
         @Volatile

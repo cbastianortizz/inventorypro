@@ -14,6 +14,35 @@ enum class MovementType {
 }
 
 @Serializable
+enum class BoxSize(val label: String, val hint: String) {
+    PEQUENA("Pequeña", "Ej. 20x15x10 cm"),
+    MEDIANA("Mediana", "Ej. 35x25x20 cm"),
+    GRANDE("Grande", "Ej. 55x40x35 cm"),
+    EXTRA_GRANDE("Extra grande", "Ej. 75x50x45 cm"),
+    PERSONALIZADA("Personalizada", "Medidas propias")
+}
+
+@Serializable
+@Entity(
+    tableName = "storage_boxes",
+    indices = [
+        Index(value = ["qrCode"]),
+        Index(value = ["name"])
+    ]
+)
+data class StorageBox(
+    @PrimaryKey
+    val id: String,
+    val name: String,
+    val size: BoxSize = BoxSize.MEDIANA,
+    val customDimensions: String = "",
+    val qrCode: String = "",
+    val colorHex: String = "#0D9488",
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
 @Entity(
     tableName = "inventory_items",
     indices = [
@@ -32,6 +61,7 @@ data class InventoryItem(
     val minStock: Int = 1,
     val locationBox: String = "",
     val notes: String = "",
+    val photoUri: String? = null,
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     val isLowStock: Boolean

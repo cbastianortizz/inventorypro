@@ -33,10 +33,13 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -57,7 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cbastianortizz.iventorybox.data.InventoryItem
 import com.cbastianortizz.iventorybox.ui.LastScanInfo
+import com.cbastianortizz.iventorybox.ui.components.ItemPhotoThumbnail
 import com.cbastianortizz.iventorybox.ui.components.QrScannerBox
+import com.cbastianortizz.iventorybox.ui.theme.Amber50
+import com.cbastianortizz.iventorybox.ui.theme.Amber800
 import com.cbastianortizz.iventorybox.ui.theme.Sky200
 import com.cbastianortizz.iventorybox.ui.theme.Sky50
 import com.cbastianortizz.iventorybox.ui.theme.Sky600
@@ -73,21 +79,22 @@ import com.cbastianortizz.iventorybox.ui.theme.Teal50
 import com.cbastianortizz.iventorybox.ui.theme.Teal600
 import com.cbastianortizz.iventorybox.ui.theme.Teal700
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     searchQuery: String,
     selectedTag: String?,
     selectedBox: String?,
-    showFilters: Boolean,
+    lowStockOnly: Boolean,
     availableBoxes: List<String>,
     availableTags: List<String>,
     filteredItems: List<InventoryItem>,
     lastScan: LastScanInfo?,
     scannerPaused: Boolean,
     onSearchQueryChange: (String) -> Unit,
-    onToggleFilters: () -> Unit,
     onSelectTag: (String?) -> Unit,
     onSelectBox: (String?) -> Unit,
+    onSetLowStockOnly: (Boolean) -> Unit,
     onClearFilters: () -> Unit,
     onQrDetected: (String) -> Unit,
     onAdjustStock: (InventoryItem, Int) -> Unit,
@@ -98,7 +105,10 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     var manualCode by remember { mutableStateOf("") }
-    val hasActiveSearch = searchQuery.isNotBlank() || selectedTag != null || selectedBox != null
+    var showFilterSheet by remember { mutableStateOf(false) }
+
+    val hasFilterCriteria = selectedTag != null || selectedBox != null || lowStockOnly
+    val hasActiveSearch = searchQuery.isNotBlank() || hasFilterCriteria
 
     Column(
         modifier = modifier
@@ -107,7 +117,7 @@ fun HomeScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Search bar + filter toggle
+        // Search bar + real filter bottom sheet trigger
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -157,85 +167,18 @@ fun HomeScreen(
             )
 
             Surface(
-                onClick = onToggleFilters,
+                onClick = { showFilterSheet = true },
                 shape = RoundedCornerShape(16.dp),
-                color = if (showFilters || selectedTag != null || selectedBox != null) Teal50 else Color.White,
-                border = BorderStroke(
-                    1.dp,
-                    if (showFilters || selectedTag != null || selectedBox != null) Teal600 else Slate200
-                ),
+                color = if (hasFilterCriteria) Teal50 else Color.White,
+                border = BorderStroke(1.dp, if (hasFilterCriteria) Teal600 else Slate200),
                 modifier = Modifier.size(52.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Tune,
-                        contentDescription = "Filtros",
-                        tint = if (showFilters || selectedTag != null || selectedBox != null) Teal700 else Slate700
+                        contentDescription = "Abrir filtros",
+                        tint = if (hasFilterCriteria) Teal700 else Slate700
                     )
-                }
-            }
-        }
-
-        // Collapsible quick filter chips
-        if (showFilters) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color.White,
-                border = BorderStroke(1.dp, Slate200),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (availableBoxes.isNotEmpty()) {
-                        Text(
-                            text = "Cajas / Baldes",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Slate500
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            availableBoxes.forEach { box ->
-                                FilterChip(
-                                    selected = selectedBox == box,
-                                    onClick = { onSelectBox(box) },
-                                    label = { Text(box, fontSize = 11.sp) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = Teal50,
-                                        selectedLabelColor = Teal700
-                                    )
-                                )
-                            }
-                        }
-                    }
-                    if (availableTags.isNotEmpty()) {
-                        Text(
-                            text = "Etiquetas",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Slate500
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            availableTags.forEach { tag ->
-                                FilterChip(
-                                    selected = selectedTag == tag,
-                                    onClick = { onSelectTag(tag) },
-                                    label = { Text("#$tag", fontSize = 11.sp) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = Sky50,
-                                        selectedLabelColor = Sky600
-                                    )
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -262,13 +205,22 @@ fun HomeScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = Slate500
                         )
-                        Text(
-                            text = "Volver al escáner",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Sky600,
-                            modifier = Modifier.clickable { onClearFilters() }
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                text = "Ver en Inventario",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Teal700,
+                                modifier = Modifier.clickable { onOpenAllStock() }
+                            )
+                            Text(
+                                text = "Limpiar",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Sky600,
+                                modifier = Modifier.clickable { onClearFilters() }
+                            )
+                        }
                     }
 
                     if (filteredItems.isEmpty()) {
@@ -297,8 +249,14 @@ fun HomeScreen(
                                         .fillMaxWidth()
                                         .padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
+                                    ItemPhotoThumbnail(
+                                        photoUri = item.photoUri,
+                                        contentDescription = item.name,
+                                        size = 44.dp,
+                                        cornerRadius = 10.dp
+                                    )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = item.name,
@@ -401,7 +359,7 @@ fun HomeScreen(
                     .aspectRatio(1f)
             ) {
                 QrScannerBox(
-                    paused = scannerPaused,
+                    paused = scannerPaused || showFilterSheet,
                     onQrScanned = onQrDetected,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -557,6 +515,153 @@ fun HomeScreen(
                 onClick = onOpenHistory,
                 modifier = Modifier.weight(1f)
             )
+        }
+    }
+
+    if (showFilterSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showFilterSheet = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Filtrar inventario",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Slate900
+                    )
+                    Text(
+                        text = "Limpiar filtros",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Sky600,
+                        modifier = Modifier.clickable { onClearFilters() }
+                    )
+                }
+
+                // Stock status
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Estado de stock",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Slate500
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !lowStockOnly,
+                            onClick = { onSetLowStockOnly(false) },
+                            label = { Text("Todos", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Teal50,
+                                selectedLabelColor = Teal700
+                            )
+                        )
+                        FilterChip(
+                            selected = lowStockOnly,
+                            onClick = { onSetLowStockOnly(true) },
+                            label = { Text("Stock bajo", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Amber50,
+                                selectedLabelColor = Amber800
+                            )
+                        )
+                    }
+                }
+
+                // Boxes
+                if (availableBoxes.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Caja / Recipiente",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Slate500
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            availableBoxes.forEach { box ->
+                                FilterChip(
+                                    selected = selectedBox == box,
+                                    onClick = { onSelectBox(box) },
+                                    label = { Text(box, fontSize = 12.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Teal50,
+                                        selectedLabelColor = Teal700
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Tags
+                if (availableTags.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Etiquetas (#)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Slate500
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            availableTags.forEach { tag ->
+                                FilterChip(
+                                    selected = selectedTag == tag,
+                                    onClick = { onSelectTag(tag) },
+                                    label = { Text("#$tag", fontSize = 12.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Sky50,
+                                        selectedLabelColor = Sky600
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            showFilterSheet = false
+                            onOpenAllStock()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Teal600),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Ir a Inventario", color = Teal700, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = { showFilterSheet = false },
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal600),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Aplicar", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
         }
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -51,7 +52,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cbastianortizz.iventorybox.data.BoxSize
 import com.cbastianortizz.iventorybox.data.InventoryItem
+import com.cbastianortizz.iventorybox.data.StorageBox
+import com.cbastianortizz.iventorybox.ui.components.BoxSizeVisualPlaceholder
+import com.cbastianortizz.iventorybox.ui.components.ItemPhotoThumbnail
+import com.cbastianortizz.iventorybox.ui.components.parseBoxColor
 import com.cbastianortizz.iventorybox.ui.theme.Amber50
 import com.cbastianortizz.iventorybox.ui.theme.Amber800
 import com.cbastianortizz.iventorybox.ui.theme.Red600
@@ -69,14 +75,17 @@ import com.cbastianortizz.iventorybox.ui.theme.Teal700
 @Composable
 fun InventoryScreen(
     items: List<InventoryItem>,
+    storageBoxes: List<StorageBox>,
     searchQuery: String,
     selectedBox: String?,
     selectedTag: String?,
-    availableBoxes: List<String>,
+    lowStockOnly: Boolean,
     availableTags: List<String>,
     onSearchQueryChange: (String) -> Unit,
     onSelectBox: (String?) -> Unit,
     onSelectTag: (String?) -> Unit,
+    onSetLowStockOnly: (Boolean) -> Unit,
+    onAddNewBox: () -> Unit,
     onAddNewItem: () -> Unit,
     onEditItem: (InventoryItem) -> Unit,
     onDeleteItem: (InventoryItem) -> Unit,
@@ -105,7 +114,7 @@ fun InventoryScreen(
                     color = Slate900
                 )
                 Text(
-                    text = "${items.size} artículos · ${items.sumOf { it.quantity }} unidades",
+                    text = "${storageBoxes.size} cajas · ${items.size} artículos · ${items.sumOf { it.quantity }} uds",
                     fontSize = 12.sp,
                     color = Slate500
                 )
@@ -148,34 +157,112 @@ fun InventoryScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
-        // Box & Tag Filter Chips
-        if (availableBoxes.isNotEmpty() || availableTags.isNotEmpty()) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        // Visual StorageBoxes strip + "+ Crear caja"
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                onClick = onAddNewBox,
+                shape = RoundedCornerShape(14.dp),
+                color = Teal50,
+                border = BorderStroke(1.dp, Teal600),
+                modifier = Modifier.width(88.dp)
             ) {
-                availableBoxes.forEach { box ->
-                    FilterChip(
-                        selected = selectedBox == box,
-                        onClick = { onSelectBox(box) },
-                        label = { Text(box, fontSize = 11.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Teal50,
-                            selectedLabelColor = Teal700
-                        )
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.AddCircleOutline,
+                        contentDescription = "Nueva caja",
+                        tint = Teal700,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "+ Caja",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Teal700,
+                        textAlign = TextAlign.Center
                     )
                 }
-                availableTags.forEach { tag ->
-                    FilterChip(
-                        selected = selectedTag == tag,
-                        onClick = { onSelectTag(tag) },
-                        label = { Text("#$tag", fontSize = 11.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Sky50,
-                            selectedLabelColor = Sky600
+            }
+
+            storageBoxes.forEach { box ->
+                val selected = selectedBox.equals(box.name, ignoreCase = true)
+                val accent = parseBoxColor(box.colorHex)
+                Surface(
+                    onClick = { onSelectBox(box.name) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) Teal50 else Color.White,
+                    border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) Teal600 else Slate200),
+                    modifier = Modifier.width(126.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BoxSizeVisualPlaceholder(
+                            boxSize = box.size,
+                            accentColor = accent,
+                            containerSize = 34.dp
                         )
-                    )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = box.name,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Slate900,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (box.size == BoxSize.PERSONALIZADA && box.customDimensions.isNotBlank()) {
+                                    box.customDimensions
+                                } else {
+                                    box.size.label
+                                },
+                                fontSize = 10.sp,
+                                color = Slate500,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
+            }
+        }
+
+        // Stock & Tag Filter Chips
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(
+                selected = lowStockOnly,
+                onClick = { onSetLowStockOnly(!lowStockOnly) },
+                label = { Text("Stock bajo", fontSize = 11.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Amber50,
+                    selectedLabelColor = Amber800
+                )
+            )
+            availableTags.forEach { tag ->
+                FilterChip(
+                    selected = selectedTag == tag,
+                    onClick = { onSelectTag(tag) },
+                    label = { Text("#$tag", fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Sky50,
+                        selectedLabelColor = Sky600
+                    )
+                )
             }
         }
 
@@ -222,8 +309,15 @@ fun InventoryScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                ItemPhotoThumbnail(
+                                    photoUri = item.photoUri,
+                                    contentDescription = item.name,
+                                    size = 56.dp,
+                                    cornerRadius = 14.dp
+                                )
+
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = item.name,

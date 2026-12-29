@@ -3,9 +3,11 @@ package com.cbastianortizz.iventorybox.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.cbastianortizz.iventorybox.data.BoxSize
 import com.cbastianortizz.iventorybox.data.InventoryItem
 import com.cbastianortizz.iventorybox.data.InventoryRepository
 import com.cbastianortizz.iventorybox.data.StockMovement
+import com.cbastianortizz.iventorybox.data.StorageBox
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +25,8 @@ data class LastScanInfo(
 
 data class ScannedQrSheetState(
     val code: String,
-    val matchedItems: List<InventoryItem>
+    val matchedItems: List<InventoryItem>,
+    val matchedBox: StorageBox? = null
 )
 
 class InventoryViewModel(private val repository: InventoryRepository) : ViewModel() {
@@ -37,8 +40,8 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
     private val _selectedBox = MutableStateFlow<String?>(null)
     val selectedBox: StateFlow<String?> = _selectedBox.asStateFlow()
 
-    private val _showFilters = MutableStateFlow(false)
-    val showFilters: StateFlow<Boolean> = _showFilters.asStateFlow()
+    private val _lowStockOnly = MutableStateFlow(false)
+    val lowStockOnly: StateFlow<Boolean> = _lowStockOnly.asStateFlow()
 
     private val _lastScan = MutableStateFlow<LastScanInfo?>(null)
     val lastScan: StateFlow<LastScanInfo?> = _lastScan.asStateFlow()
@@ -52,11 +55,21 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
     val allItems: StateFlow<List<InventoryItem>> = repository.observeAllItems()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val storageBoxes: StateFlow<List<StorageBox>> = repository.observeAllBoxes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val lowStockItems: StateFlow<List<InventoryItem>> = repository.observeLowStockItems()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val locationBoxes: StateFlow<List<String>> = repository.observeLocationBoxes()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val locationBoxes: StateFlow<List<String>> = combine(
+        repository.observeLocationBoxes(),
+        storageBoxes
+    ) { itemBoxes, boxes ->
+        (boxes.map { it.name } + itemBoxes)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recentMovements: StateFlow<List<StockMovement>> = repository.observeRecentMovements(100)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -65,8 +78,9 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
         allItems,
         _searchQuery,
         _selectedTag,
-        _selectedBox
-    ) { items, query, tag, box ->
+        _selectedBox,
+        _lowStockOnly
+    ) { items, query, tag, box, lowOnly ->
         val q = query.trim().lowercase()
         val cleanQ = q.removePrefix("#")
         items.filter { item ->
@@ -82,7 +96,8 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
             }
             val matchesTag = tag == null || item.parsedTags().contains(tag.lowercase())
             val matchesBox = box == null || item.locationBox.equals(box, ignoreCase = true)
-            matchesQuery && matchesTag && matchesBox
+            val matchesStock = !lowOnly || item.isLowStock
+            matchesQuery && matchesTag && matchesBox && matchesStock
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -104,14 +119,15 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
         _selectedBox.value = if (_selectedBox.value == box) null else box
     }
 
-    fun toggleFilters() {
-        _showFilters.value = !_showFilters.value
+    fun setLowStockOnly(enabled: Boolean) {
+        _lowStockOnly.value = enabled
     }
 
     fun clearFilters() {
         _searchQuery.value = ""
         _selectedTag.value = null
         _selectedBox.value = null
+        _lowStockOnly.value = false
     }
 
     fun handleQrDetected(rawCode: String) {
@@ -119,15 +135,16 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
         if (code.isEmpty()) return
 
         viewModelScope.launch {
+            val matchedBox = repository.findBoxByQrOrId(code)
             val byQr = repository.findAllByQr(code)
-            val matched = if (byQr.isNotEmpty()) {
-                byQr
-            } else {
-                listOfNotNull(repository.findByQrOrId(code))
+            val matched = when {
+                byQr.isNotEmpty() -> byQr
+                matchedBox != null -> repository.findItemsInBox(matchedBox.name)
+                else -> listOfNotNull(repository.findByQrOrId(code))
             }
 
-            if (matched.isNotEmpty()) {
-                val boxName = matched.firstOrNull()?.locationBox?.takeIf { it.isNotBlank() }
+            if (matched.isNotEmpty() || matchedBox != null) {
+                val boxName = matchedBox?.name ?: matched.firstOrNull()?.locationBox?.takeIf { it.isNotBlank() }
                 val totalUnits = matched.sumOf { it.quantity }
                 _lastScan.value = LastScanInfo(
                     title = boxName ?: matched.first().name,
@@ -143,7 +160,11 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
                     qrCode = code
                 )
             }
-            _scannedSheet.value = ScannedQrSheetState(code = code, matchedItems = matched)
+            _scannedSheet.value = ScannedQrSheetState(
+                code = code,
+                matchedItems = matched,
+                matchedBox = matchedBox
+            )
         }
     }
 
@@ -153,9 +174,18 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
 
     fun refreshScannedSheet(code: String) {
         viewModelScope.launch {
+            val matchedBox = repository.findBoxByQrOrId(code)
             val byQr = repository.findAllByQr(code)
-            val matched = if (byQr.isNotEmpty()) byQr else listOfNotNull(repository.findByQrOrId(code))
-            _scannedSheet.value = ScannedQrSheetState(code = code, matchedItems = matched)
+            val matched = when {
+                byQr.isNotEmpty() -> byQr
+                matchedBox != null -> repository.findItemsInBox(matchedBox.name)
+                else -> listOfNotNull(repository.findByQrOrId(code))
+            }
+            _scannedSheet.value = ScannedQrSheetState(
+                code = code,
+                matchedItems = matched,
+                matchedBox = matchedBox
+            )
         }
     }
 
@@ -171,6 +201,40 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
         }
     }
 
+    fun saveBox(
+        id: String? = null,
+        name: String,
+        size: BoxSize,
+        customDimensions: String = "",
+        colorHex: String = "#0D9488",
+        notes: String = "",
+        onComplete: (StorageBox) -> Unit = {}
+    ) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val saved = repository.saveBox(
+                id = id,
+                name = name,
+                size = size,
+                customDimensions = customDimensions,
+                colorHex = colorHex,
+                notes = notes
+            )
+            _statusMessage.value = "Caja \"${saved.name}\" guardada"
+            onComplete(saved)
+        }
+    }
+
+    fun deleteBox(box: StorageBox) {
+        viewModelScope.launch {
+            repository.deleteBox(box)
+            if (_selectedBox.value == box.name) {
+                _selectedBox.value = null
+            }
+            _statusMessage.value = "Caja \"${box.name}\" eliminada"
+        }
+    }
+
     fun saveItem(
         id: String? = null,
         name: String,
@@ -180,6 +244,7 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
         minStock: Int,
         locationBox: String,
         notes: String,
+        photoUri: String? = null,
         onComplete: (InventoryItem) -> Unit = {}
     ) {
         if (name.isBlank()) return
@@ -192,7 +257,8 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
                 quantity = quantity,
                 minStock = minStock,
                 locationBox = locationBox,
-                notes = notes
+                notes = notes,
+                photoUri = photoUri
             )
             _scannedSheet.value?.let { sheet ->
                 if (sheet.code == saved.qrCode) {
