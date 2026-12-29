@@ -33,6 +33,16 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ inputs.package_id }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
       - name: Setup Android SDK
         run: |
           ANDROID_SDK_DIR="$HOME/android-sdk"
@@ -201,6 +211,9 @@ jobs:
           ls -la "$ANDROID_HOME/cmdline-tools" || true
           ls -la "$ANDROID_HOME/build-tools" || true
           ls -la "$ANDROID_HOME/platforms" || true
+
+          echo "Removing any deprecated jcenter() references from generated Gradle files..."
+          find . -maxdepth 3 -name "*.gradle*" -type f -exec sed -i 's/jcenter()/mavenCentral()/g' {} +
 
           echo "Building unsigned release APK with Gradle..."
           chmod +x ./gradlew
