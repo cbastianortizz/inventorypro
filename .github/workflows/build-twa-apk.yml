@@ -67,6 +67,7 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 10000 \
             -storepass inventorypro123 -keypass inventorypro123 \
             -dname "CN=InventoryPro, OU=Mobile, O=InventoryPro, L=Local, ST=NA, C=US"
+          ls -la twa-build/android.keystore
 
       - name: Initialize & Build TWA APK
         working-directory: twa-build
@@ -74,8 +75,86 @@ jobs:
           MANIFEST_URL: ${{ inputs.manifest_url }}
           PACKAGE_ID: ${{ inputs.package_id }}
         run: |
-          bubblewrap init --manifest "$MANIFEST_URL" --packageId "$PACKAGE_ID" --name "InventoryPro" --launcherName "InventoryPro" --display standalone --orientation portrait --signingKeyPath "./android.keystore" --signingKeyAlias "android" --skipPwaValidation || true
-          echo "inventorypro123" | bubblewrap build --skipPwaValidation
+          echo "Working directory: $(pwd)"
+          ls -la
+
+          # Pre-configure Bubblewrap SDK/JDK paths to avoid interactive prompts
+          mkdir -p "$HOME/.bubblewrap"
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const cfg = {
+              jdkPath: process.env.JAVA_HOME,
+              androidSdkPath: process.env.ANDROID_HOME
+            };
+            fs.writeFileSync(path.join(process.env.HOME, ".bubblewrap", "config.json"), JSON.stringify(cfg, null, 2));
+          '
+          echo "Bubblewrap config:"
+          cat "$HOME/.bubblewrap/config.json"
+
+          # Generate twa-manifest.json non-interactively
+          node -e '
+            const fs = require("fs");
+            const manifestUrl = process.env.MANIFEST_URL;
+            const url = new URL(manifestUrl);
+            const basePath = url.pathname.replace(/manifest\.webmanifest$/, "");
+            const iconUrl = new URL("icon-512.png", manifestUrl).toString();
+            const fullScopeUrl = new URL("./", manifestUrl).toString();
+
+            const twaManifest = {
+              packageId: process.env.PACKAGE_ID || "com.inventorypro.app",
+              host: url.host,
+              name: "InventoryPro",
+              launcherName: "InventoryPro",
+              display: "standalone",
+              themeColor: "#0d9488",
+              themeColorDark: "#000000",
+              navigationColor: "#000000",
+              navigationColorDark: "#000000",
+              navigationDividerColor: "#000000",
+              navigationDividerColorDark: "#000000",
+              backgroundColor: "#f8fafc",
+              enableNotifications: false,
+              startUrl: basePath,
+              iconUrl,
+              maskableIconUrl: iconUrl,
+              splashScreenFadeOutDuration: 300,
+              signingKey: {
+                path: "./android.keystore",
+                alias: "android"
+              },
+              appVersionName: "1.0.0",
+              appVersionCode: 1,
+              shortcuts: [],
+              generatorApp: "bubblewrap-cli",
+              webManifestUrl: manifestUrl,
+              fallbackType: "customtabs",
+              features: {},
+              alphaDependencies: { enabled: false },
+              enableSiteSettingsShortcut: "true",
+              isChromeOSOnly: false,
+              isMetaQuest: false,
+              fullScopeUrl,
+              minSdkVersion: 21,
+              orientation: "portrait",
+              fingerprints: [],
+              additionalTrustedOrigins: [],
+              retainedBundles: [],
+              appVersion: "1.0.0"
+            };
+            fs.writeFileSync("twa-manifest.json", JSON.stringify(twaManifest, null, 2));
+          '
+          echo "Generated twa-manifest.json:"
+          cat twa-manifest.json
+
+          echo "Running bubblewrap update..."
+          bubblewrap update --skipPwaValidation
+
+          echo "Running bubblewrap build..."
+          printf "inventorypro123\ninventorypro123\n" | bubblewrap build --skipPwaValidation
+
+          echo "Build outputs:"
+          ls -la *.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
