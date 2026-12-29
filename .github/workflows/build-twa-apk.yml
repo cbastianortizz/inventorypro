@@ -135,7 +135,7 @@ jobs:
               isChromeOSOnly: false,
               isMetaQuest: false,
               fullScopeUrl,
-              minSdkVersion: 21,
+              minSdkVersion: 24,
               orientation: "portrait",
               fingerprints: [],
               additionalTrustedOrigins: [],
@@ -147,17 +147,25 @@ jobs:
           echo "Generated twa-manifest.json:"
           cat twa-manifest.json
 
-          echo "Running bubblewrap update..."
-          bubblewrap update --skipPwaValidation
+          echo "Running bubblewrap update (non-interactive)..."
+          set +o pipefail
+          yes "" | bubblewrap update --skipPwaValidation
+          set -o pipefail
 
           echo "Running bubblewrap build..."
           printf "inventorypro123\ninventorypro123\n" | bubblewrap build --skipPwaValidation
 
-          echo "Build outputs:"
-          ls -la *.apk
+          echo "Searching for generated APK files..."
+          APK_FILES=$(find . -name "*.apk")
+          echo "$APK_FILES"
+          if [ -z "$APK_FILES" ]; then
+            echo "ERROR: No se generó ningún archivo .apk"
+            exit 1
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: inventorypro-twa-apk
-          path: twa-build/*.apk
+          path: twa-build/**/*.apk
+          if-no-files-found: error
