@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,7 +52,8 @@ fun ScanScreen(
         QrScannerBox(
             paused = scannerPaused,
             onQrScanned = onQrDetected,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            torchBottomPadding = 96.dp
         )
 
         Surface(
@@ -59,7 +61,8 @@ fun ScanScreen(
             color = Slate900.copy(alpha = 0.78f),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 16.dp)
+                .statusBarsPadding()
+                .padding(top = 12.dp)
         ) {
             Text(
                 text = "Apunta a la etiqueta QR · 100% Offline",

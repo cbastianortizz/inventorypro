@@ -1,9 +1,12 @@
 package com.cbastianortizz.iventorybox
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -13,11 +16,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -95,6 +101,16 @@ enum class AppTab(val route: String, val label: String) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                AndroidColor.TRANSPARENT,
+                AndroidColor.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                AndroidColor.TRANSPARENT,
+                AndroidColor.TRANSPARENT
+            )
+        )
         val app = application as IventoryBoxApp
 
         setContent {
@@ -182,6 +198,7 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
 
     Scaffold(
         containerColor = Slate50,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             if (currentRoute != AppTab.SCAN.route) {
@@ -345,7 +362,7 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
 @Composable
 private fun CompactBrandHeader(onQuickBackupClick: () -> Unit) {
     Surface(color = Color.White) {
-        Column {
+        Column(modifier = Modifier.statusBarsPadding()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -426,7 +443,7 @@ private fun BottomNavigationBar(
     onSelectTab: (AppTab) -> Unit
 ) {
     Surface(color = Color.White) {
-        Column {
+        Column(modifier = Modifier.navigationBarsPadding()) {
             HorizontalDivider(color = Slate200)
             Row(
                 modifier = Modifier
