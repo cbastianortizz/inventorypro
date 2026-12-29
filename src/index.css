@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+.qr-scanner-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background-color: #020617;
+}
+
+.qr-scanner-viewport video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  display: block !important;
+}
+
+.qr-scanner-viewport #qr-shaded-region {
+  display: none !important;
+}
