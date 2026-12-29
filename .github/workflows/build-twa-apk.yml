@@ -54,7 +54,16 @@ jobs:
           set +o pipefail
           yes | sdkmanager --licenses > /dev/null
           set -o pipefail
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "cmdline-tools;latest"
+
+          # Ensure legacy tools/ symlink exists for Bubblewrap SDK validation
+          ln -sfn "$ANDROID_SDK_DIR/cmdline-tools/latest" "$ANDROID_SDK_DIR/tools"
+
+          echo "Android SDK contents:"
+          ls -la "$ANDROID_SDK_DIR"
+          ls -la "$ANDROID_SDK_DIR/cmdline-tools"
+          ls -la "$ANDROID_SDK_DIR/build-tools"
+          ls -la "$ANDROID_SDK_DIR/platforms"
 
       - name: Install Bubblewrap CLI
         run: npm install -g @bubblewrap/cli
@@ -157,6 +166,12 @@ jobs:
             echo "ERROR: bubblewrap update failed with exit code $UPDATE_EXIT"
             exit "$UPDATE_EXIT"
           fi
+
+          echo "Inspecting ANDROID_HOME ($ANDROID_HOME) before bubblewrap build..."
+          ls -la "$ANDROID_HOME"
+          ls -la "$ANDROID_HOME/cmdline-tools" || true
+          ls -la "$ANDROID_HOME/build-tools" || true
+          ls -la "$ANDROID_HOME/platforms" || true
 
           echo "Running bubblewrap build..."
           printf "inventorypro123\ninventorypro123\n" | timeout 600 bubblewrap build --skipPwaValidation
