@@ -5,10 +5,18 @@ node_modules/
 dist/
 dist-ssr/
 
-# Keystores & Android TWA build artifacts
+# Keystores & Android build artifacts
 *.keystore
 *.jks
+*.apk
+*.aab
 twa-build/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/public/
+android/capacitor-cordova-android-plugins/
 
 # Environment variables
 .env
