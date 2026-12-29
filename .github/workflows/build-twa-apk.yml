@@ -17,6 +17,7 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -147,13 +148,18 @@ jobs:
           echo "Generated twa-manifest.json:"
           cat twa-manifest.json
 
-          echo "Running bubblewrap update (non-interactive)..."
+          echo "Generating Android project via bubblewrap update (non-interactive)..."
           set +o pipefail
-          yes "" | bubblewrap update --skipPwaValidation
+          yes "1" | timeout 120 bubblewrap update --appVersionName="1.0.0" --skipPwaValidation
+          UPDATE_EXIT=$?
           set -o pipefail
+          if [ "$UPDATE_EXIT" -ne 0 ]; then
+            echo "ERROR: bubblewrap update failed with exit code $UPDATE_EXIT"
+            exit "$UPDATE_EXIT"
+          fi
 
           echo "Running bubblewrap build..."
-          printf "inventorypro123\ninventorypro123\n" | bubblewrap build --skipPwaValidation
+          printf "inventorypro123\ninventorypro123\n" | timeout 600 bubblewrap build --skipPwaValidation
 
           echo "Searching for generated APK files..."
           APK_FILES=$(find . -name "*.apk")
