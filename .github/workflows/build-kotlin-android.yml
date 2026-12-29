@@ -1,0 +1,116 @@
+name: Build Native Kotlin Android APK & AAB
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-kotlin-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-kotlin-gradle-${{ hashFiles('android-kotlin/**/*.gradle*', 'android-kotlin/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-kotlin-gradle-
+
+      - name: Setup Android SDK
+        run: |
+          ANDROID_SDK_DIR="$HOME/android-sdk"
+          mkdir -p "$ANDROID_SDK_DIR/cmdline-tools"
+          curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline-tools.zip
+          unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools-extract
+          mv /tmp/cmdline-tools-extract/cmdline-tools "$ANDROID_SDK_DIR/cmdline-tools/latest"
+          rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-tools-extract
+
+          echo "ANDROID_HOME=$ANDROID_SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_DIR" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_DIR/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+
+          export ANDROID_HOME="$ANDROID_SDK_DIR"
+          export ANDROID_SDK_ROOT="$ANDROID_SDK_DIR"
+          export PATH="$ANDROID_SDK_DIR/cmdline-tools/latest/bin:$ANDROID_SDK_DIR/platform-tools:$PATH"
+
+          set +o pipefail
+          yes | sdkmanager --licenses > /dev/null
+          set -o pipefail
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Restore fixed keystore from Secrets or generate ephemeral
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Restoring fixed signing keystore from GitHub Secrets..."
+            echo "$KEYSTORE_BASE64" | base64 --decode > android-kotlin/iventorybox.keystore
+            SIGNING_ALIAS="${KEY_ALIAS:-iventorybox}"
+            SIGNING_STORE_PASS="${KEYSTORE_PASSWORD:-iventorybox123}"
+            SIGNING_KEY_PASS="${KEY_PASSWORD:-$SIGNING_STORE_PASS}"
+          else
+            echo "KEYSTORE_BASE64 not set; generating ephemeral signing keystore..."
+            SIGNING_ALIAS="android"
+            SIGNING_STORE_PASS="iventorybox123"
+            SIGNING_KEY_PASS="iventorybox123"
+            keytool -genkeypair -v \
+              -keystore android-kotlin/iventorybox.keystore \
+              -alias "$SIGNING_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$SIGNING_STORE_PASS" -keypass "$SIGNING_KEY_PASS" \
+              -dname "CN=IventoryBOX, OU=Mobile, O=IventoryBOX, L=Local, ST=NA, C=US"
+          fi
+
+          echo "SIGNING_ALIAS=$SIGNING_ALIAS" >> "$GITHUB_ENV"
+          echo "SIGNING_STORE_PASS=$SIGNING_STORE_PASS" >> "$GITHUB_ENV"
+          echo "SIGNING_KEY_PASS=$SIGNING_KEY_PASS" >> "$GITHUB_ENV"
+          ls -la android-kotlin/iventorybox.keystore
+
+      - name: Print signing certificate SHA-256 fingerprint
+        run: |
+          keytool -list -v \
+            -keystore android-kotlin/iventorybox.keystore \
+            -alias "$SIGNING_ALIAS" \
+            -storepass "$SIGNING_STORE_PASS" | grep -E "Alias name:|SHA256:" || true
+
+      - name: Build signed APK and AAB with Gradle
+        working-directory: android-kotlin
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease bundleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/android-kotlin/iventorybox.keystore" \
+            -Pandroid.injected.signing.store.password="$SIGNING_STORE_PASS" \
+            -Pandroid.injected.signing.key.alias="$SIGNING_ALIAS" \
+            -Pandroid.injected.signing.key.password="$SIGNING_KEY_PASS"
+
+          echo "Generated outputs:"
+          find app/build/outputs -type f \( -name "*.apk" -o -name "*.aab" \)
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iventorybox-kotlin-apk
+          path: android-kotlin/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iventorybox-kotlin-aab
+          path: android-kotlin/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
