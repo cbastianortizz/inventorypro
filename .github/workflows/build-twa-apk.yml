@@ -173,14 +173,38 @@ jobs:
           ls -la "$ANDROID_HOME/build-tools" || true
           ls -la "$ANDROID_HOME/platforms" || true
 
-          echo "Running bubblewrap build..."
-          printf "inventorypro123\ninventorypro123\n" | timeout 600 bubblewrap build --skipPwaValidation
+          echo "Building unsigned release APK with Gradle..."
+          chmod +x ./gradlew
+          ./gradlew assembleRelease --no-daemon
+
+          UNSIGNED_APK=$(find app/build/outputs/apk -type f -name "*.apk" | head -n 1)
+          echo "Gradle APK output: $UNSIGNED_APK"
+          if [ -z "$UNSIGNED_APK" ]; then
+            echo "ERROR: Gradle no generó ningún APK en app/build/outputs/apk"
+            exit 1
+          fi
+
+          BUILD_TOOLS_DIR="$ANDROID_HOME/build-tools/34.0.0"
+          echo "Aligning APK with zipalign..."
+          "$BUILD_TOOLS_DIR/zipalign" -f -p 4 "$UNSIGNED_APK" "./inventorypro-aligned.apk"
+
+          echo "Signing APK with apksigner..."
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks "./android.keystore" \
+            --ks-key-alias "android" \
+            --ks-pass "pass:inventorypro123" \
+            --key-pass "pass:inventorypro123" \
+            --out "./inventorypro-release-signed.apk" \
+            "./inventorypro-aligned.apk"
+
+          rm -f "./inventorypro-aligned.apk"
+          "$BUILD_TOOLS_DIR/apksigner" verify "./inventorypro-release-signed.apk"
 
           echo "Searching for generated APK files..."
           APK_FILES=$(find . -name "*.apk")
           echo "$APK_FILES"
           if [ -z "$APK_FILES" ]; then
-            echo "ERROR: No se generó ningún archivo .apk"
+            echo "ERROR: No se generó ningún archivo .apk firmado"
             exit 1
           fi
 
