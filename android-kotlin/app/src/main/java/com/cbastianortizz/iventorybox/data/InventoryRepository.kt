@@ -1,11 +1,19 @@
 package com.cbastianortizz.iventorybox.data
 
 import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.OutputStream
 import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 @Serializable
 data class InventoryBackupPayload(
@@ -17,7 +25,10 @@ data class InventoryBackupPayload(
     val movements: List<StockMovement> = emptyList()
 )
 
-class InventoryRepository(private val db: IventoryDatabase) {
+class InventoryRepository(
+    private val db: IventoryDatabase,
+    private val filesDir: File? = null
+) {
     private val itemDao = db.itemDao()
     private val movementDao = db.movementDao()
     private val boxDao = db.boxDao()
@@ -113,6 +124,7 @@ class InventoryRepository(private val db: IventoryDatabase) {
         val resolvedQr = qrCode.trim().ifEmpty { "inv://c/$itemId" }
         val safeQty = quantity.coerceAtLeast(0)
         val safeMin = minStock.coerceAtLeast(0)
+        val resolvedPhoto = photoUri ?: existing?.photoUri
 
         val item = InventoryItem(
             id = itemId,
@@ -123,7 +135,7 @@ class InventoryRepository(private val db: IventoryDatabase) {
             minStock = safeMin,
             locationBox = locationBox.trim(),
             notes = notes.trim(),
-            photoUri = photoUri ?: existing?.photoUri,
+            photoUri = resolvedPhoto,
             updatedAt = now
         )
 
@@ -151,6 +163,10 @@ class InventoryRepository(private val db: IventoryDatabase) {
                     createdAt = now
                 )
             )
+        }
+
+        if (existing?.photoUri != null && existing.photoUri != resolvedPhoto) {
+            cleanupOrphanPhotos()
         }
         return item
     }
@@ -185,19 +201,144 @@ class InventoryRepository(private val db: IventoryDatabase) {
 
     suspend fun deleteItem(item: InventoryItem) {
         itemDao.delete(item)
+        if (!item.photoUri.isNullOrBlank()) {
+            cleanupOrphanPhotos()
+        }
     }
 
-    suspend fun exportBackupJson(): String {
-        val payload = InventoryBackupPayload(
-            version = 2,
-            app = "IventoryBOX",
-            exportedAt = System.currentTimeMillis(),
-            boxes = boxDao.getAllOnce(),
-            items = itemDao.getAllOnce(),
-            movements = movementDao.getAllOnce()
-        )
-        return json.encodeToString(payload)
+    suspend fun cleanupOrphanPhotos() = withContext(Dispatchers.IO) {
+        val baseDir = filesDir ?: return@withContext
+        val photosDir = File(baseDir, "photos")
+        if (!photosDir.exists() || !photosDir.isDirectory) return@withContext
+
+        val referencedPaths = itemDao.getAllOnce()
+            .mapNotNull { it.photoUri }
+            .map { File(it).name }
+            .toSet()
+
+        photosDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name !in referencedPaths) {
+                runCatching { file.delete() }
+            }
+        }
     }
+
+    suspend fun exportBackupZip(outputStream: OutputStream): Triple<Int, Int, Int> =
+        withContext(Dispatchers.IO) {
+            val boxes = boxDao.getAllOnce()
+            val items = itemDao.getAllOnce()
+            val movements = movementDao.getAllOnce()
+
+            val exportedPhotos = mutableMapOf<String, File>()
+            val portableItems = items.map { item ->
+                val rawPath = item.photoUri
+                if (!rawPath.isNullOrBlank()) {
+                    val file = File(rawPath)
+                    if (file.exists() && file.isFile) {
+                        val zipRelPath = "photos/${file.name}"
+                        exportedPhotos[zipRelPath] = file
+                        item.copy(photoUri = zipRelPath)
+                    } else {
+                        item.copy(photoUri = null)
+                    }
+                } else {
+                    item
+                }
+            }
+
+            val payload = InventoryBackupPayload(
+                version = 2,
+                app = "IventoryBOX",
+                exportedAt = System.currentTimeMillis(),
+                boxes = boxes,
+                items = portableItems,
+                movements = movements
+            )
+            val jsonBytes = json.encodeToString(payload).toByteArray(Charsets.UTF_8)
+
+            ZipOutputStream(outputStream.buffered()).use { zos ->
+                zos.putNextEntry(ZipEntry("backup.json"))
+                zos.write(jsonBytes)
+                zos.closeEntry()
+
+                exportedPhotos.forEach { (entryPath, file) ->
+                    zos.putNextEntry(ZipEntry(entryPath))
+                    file.inputStream().use { fis -> fis.copyTo(zos) }
+                    zos.closeEntry()
+                }
+            }
+            Triple(items.size, boxes.size, exportedPhotos.size)
+        }
+
+    suspend fun importBackupBytes(rawBytes: ByteArray, replaceExisting: Boolean): Pair<Int, Int> =
+        withContext(Dispatchers.IO) {
+            val isZip = rawBytes.size >= 2 && rawBytes[0] == 0x50.toByte() && rawBytes[1] == 0x4B.toByte()
+            if (!isZip) {
+                return@withContext importBackupJson(rawBytes.toString(Charsets.UTF_8), replaceExisting)
+            }
+
+            val baseDir = filesDir ?: throw IllegalStateException("filesDir no disponible")
+            val photosDir = File(baseDir, "photos").apply { mkdirs() }
+            var jsonString: String? = null
+            val restoredFiles = mutableMapOf<String, String>()
+
+            ZipInputStream(ByteArrayInputStream(rawBytes)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory) {
+                        val name = entry.name
+                        if (name == "backup.json" || name.endsWith("/backup.json")) {
+                            jsonString = zis.readBytes().toString(Charsets.UTF_8)
+                        } else if (name.startsWith("photos/")) {
+                            val fileName = File(name).name
+                            if (fileName.isNotBlank() && !fileName.contains("..")) {
+                                val outFile = File(photosDir, fileName)
+                                outFile.outputStream().use { fos -> zis.copyTo(fos) }
+                                restoredFiles[fileName] = outFile.absolutePath
+                            }
+                        }
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+
+            val rawJson = jsonString ?: throw IllegalArgumentException("El archivo ZIP no contiene backup.json")
+            val payload = json.decodeFromString<InventoryBackupPayload>(rawJson)
+            val remappedItems = payload.items.map { item ->
+                val uri = item.photoUri
+                if (!uri.isNullOrBlank()) {
+                    val fileName = File(uri).name
+                    val localPath = restoredFiles[fileName]
+                    item.copy(photoUri = localPath)
+                } else {
+                    item
+                }
+            }
+
+            val validItemIds = remappedItems.map { it.id }.toSet()
+            val validMovements = payload.movements.filter { it.itemId in validItemIds }
+
+            db.withTransaction {
+                if (replaceExisting) {
+                    movementDao.deleteAll()
+                    itemDao.deleteAll()
+                    boxDao.deleteAll()
+                }
+                if (payload.boxes.isNotEmpty()) {
+                    boxDao.upsertAll(payload.boxes)
+                }
+                itemDao.upsertAll(remappedItems)
+                if (validMovements.isNotEmpty()) {
+                    movementDao.insertAll(validMovements)
+                }
+            }
+
+            if (replaceExisting) {
+                cleanupOrphanPhotos()
+            }
+            remappedItems.size to validMovements.size
+        }
 
     suspend fun importBackupJson(rawJson: String, replaceExisting: Boolean): Pair<Int, Int> {
         val payload = json.decodeFromString<InventoryBackupPayload>(rawJson)

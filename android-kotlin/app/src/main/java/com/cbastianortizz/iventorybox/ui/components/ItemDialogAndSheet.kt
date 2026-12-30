@@ -110,6 +110,7 @@ fun ItemFormDialog(
         notes: String,
         onCreated: (StorageBox) -> Unit
     ) -> Unit,
+    onPrintQrLabel: ((QrLabelRequest) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (
         id: String?,
@@ -430,6 +431,41 @@ fun ItemFormDialog(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (onPrintQrLabel != null && qrCode.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            val sub = listOfNotNull(
+                                locationBox.takeIf { it.isNotBlank() },
+                                tags.takeIf { it.isNotBlank() }
+                            ).joinToString(" · ")
+                            onPrintQrLabel(
+                                QrLabelRequest(
+                                    title = name.ifBlank { "Artículo IventoryBOX" },
+                                    subtitle = sub.ifBlank { "Artículo de inventario" },
+                                    qrCode = qrCode
+                                )
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Teal600),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            Icons.Rounded.QrCode2,
+                            contentDescription = null,
+                            tint = Teal700,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Ver / Imprimir etiqueta QR",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Teal700
+                        )
+                    }
+                }
 
                 OutlinedTextField(
                     value = tags,

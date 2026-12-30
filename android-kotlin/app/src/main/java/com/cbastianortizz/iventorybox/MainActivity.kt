@@ -65,11 +65,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.cbastianortizz.iventorybox.data.BoxSize
 import com.cbastianortizz.iventorybox.data.InventoryItem
 import com.cbastianortizz.iventorybox.ui.InventoryViewModel
 import com.cbastianortizz.iventorybox.ui.components.BoxFormDialog
 import com.cbastianortizz.iventorybox.ui.components.HistoryModalDialog
 import com.cbastianortizz.iventorybox.ui.components.ItemFormDialog
+import com.cbastianortizz.iventorybox.ui.components.QrLabelPreviewDialog
+import com.cbastianortizz.iventorybox.ui.components.QrLabelRequest
 import com.cbastianortizz.iventorybox.ui.components.ScannedQrBottomSheet
 import com.cbastianortizz.iventorybox.ui.screens.HomeScreen
 import com.cbastianortizz.iventorybox.ui.screens.InventoryScreen
@@ -156,6 +159,7 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
     var editingItem by remember { mutableStateOf<InventoryItem?>(null) }
     var prefilledQr by remember { mutableStateOf<String?>(null) }
     var showHistoryDialog by remember { mutableStateOf(false) }
+    var activeQrLabel by remember { mutableStateOf<QrLabelRequest?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(statusMessage) {
@@ -165,18 +169,19 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
         }
     }
 
-    val exportJsonLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
+    val exportZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri != null) {
             scope.launch {
                 runCatching {
-                    val json = viewModel.exportBackupJson()
-                    context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
-                        it.write(json)
+                    val os = context.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("No se pudo abrir destino")
+                    os.use { stream ->
+                        viewModel.exportBackupZip(stream)
                     }
-                }.onSuccess {
-                    viewModel.showStatus("Respaldo JSON exportado correctamente")
+                }.onSuccess { (itemsCount, boxesCount, photosCount) ->
+                    viewModel.showStatus("Respaldo .zip exportado: $itemsCount art., $boxesCount cajas y $photosCount fotos")
                 }.onFailure { err ->
                     viewModel.showStatus("Error al exportar: ${err.message}")
                 }
@@ -186,7 +191,7 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
 
     fun triggerExport() {
         val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-        exportJsonLauncher.launch("iventorybox-backup-$dateStr.json")
+        exportZipLauncher.launch("iventorybox-backup-$dateStr.zip")
     }
 
     fun navigateTab(tab: AppTab) {
@@ -197,7 +202,7 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
         }
     }
 
-    val scannerPaused = scannedSheet != null || showItemDialog || showBoxDialog || showHistoryDialog
+    val scannerPaused = scannedSheet != null || showItemDialog || showBoxDialog || showHistoryDialog || activeQrLabel != null
 
     Scaffold(
         containerColor = Slate50,
@@ -269,6 +274,18 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
                     onSelectTag = viewModel::onSelectTag,
                     onSetLowStockOnly = viewModel::setLowStockOnly,
                     onAddNewBox = { showBoxDialog = true },
+                    onPrintBoxQr = { box ->
+                        val sub = if (box.size == BoxSize.PERSONALIZADA && box.customDimensions.isNotBlank()) {
+                            "${box.size.label} (${box.customDimensions})"
+                        } else {
+                            box.size.label
+                        }
+                        activeQrLabel = QrLabelRequest(
+                            title = box.name,
+                            subtitle = if (box.notes.isNotBlank()) "$sub · ${box.notes}" else sub,
+                            qrCode = box.qrCode.ifBlank { "inv://c/${box.id}" }
+                        )
+                    },
                     onAddNewItem = {
                         editingItem = null
                         prefilledQr = null
@@ -278,6 +295,17 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
                         editingItem = item
                         prefilledQr = null
                         showItemDialog = true
+                    },
+                    onPrintItemQr = { item ->
+                        val sub = listOfNotNull(
+                            item.locationBox.takeIf { it.isNotBlank() },
+                            item.tags.takeIf { it.isNotBlank() }
+                        ).joinToString(" · ")
+                        activeQrLabel = QrLabelRequest(
+                            title = item.name,
+                            subtitle = sub.ifBlank { "Artículo de inventario" },
+                            qrCode = item.qrCode
+                        )
                     },
                     onDeleteItem = viewModel::deleteItem,
                     onAdjustStock = { item, delta -> viewModel.adjustStock(item, delta) }
@@ -304,8 +332,9 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
 
             composable(AppTab.SETTINGS.route) {
                 SettingsScreen(
-                    onRequestExportJson = ::triggerExport,
-                    onImportJson = { raw, replace -> viewModel.importBackupJson(raw, replace) }
+                    onRequestExportZip = ::triggerExport,
+                    onImportBackupBytes = { bytes, replace -> viewModel.importBackupBytes(bytes, replace) },
+                    onShowMessage = viewModel::showStatus
                 )
             }
         }
@@ -344,6 +373,7 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
                     onComplete = onCreated
                 )
             },
+            onPrintQrLabel = { req -> activeQrLabel = req },
             onDismiss = {
                 showItemDialog = false
                 editingItem = null
@@ -390,6 +420,14 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
         HistoryModalDialog(
             movements = recentMovements,
             onDismiss = { showHistoryDialog = false }
+        )
+    }
+
+    activeQrLabel?.let { req ->
+        QrLabelPreviewDialog(
+            request = req,
+            onMessage = viewModel::showStatus,
+            onDismiss = { activeQrLabel = null }
         )
     }
 }

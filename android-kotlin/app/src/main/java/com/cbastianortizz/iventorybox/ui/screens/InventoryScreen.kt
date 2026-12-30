@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -86,8 +87,10 @@ fun InventoryScreen(
     onSelectTag: (String?) -> Unit,
     onSetLowStockOnly: (Boolean) -> Unit,
     onAddNewBox: () -> Unit,
+    onPrintBoxQr: (StorageBox) -> Unit,
     onAddNewItem: () -> Unit,
     onEditItem: (InventoryItem) -> Unit,
+    onPrintItemQr: (InventoryItem) -> Unit,
     onDeleteItem: (InventoryItem) -> Unit,
     onAdjustStock: (InventoryItem, Int) -> Unit,
     modifier: Modifier = Modifier
@@ -201,12 +204,12 @@ fun InventoryScreen(
                     shape = RoundedCornerShape(14.dp),
                     color = if (selected) Teal50 else Color.White,
                     border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) Teal600 else Slate200),
-                    modifier = Modifier.width(126.dp)
+                    modifier = Modifier.width(156.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         BoxSizeVisualPlaceholder(
                             boxSize = box.size,
@@ -232,6 +235,17 @@ fun InventoryScreen(
                                 color = Slate500,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = { onPrintBoxQr(box) },
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.QrCode2,
+                                contentDescription = "Ver / Imprimir etiqueta QR",
+                                tint = Teal700,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -371,6 +385,17 @@ fun InventoryScreen(
                                 }
 
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { onPrintItemQr(item) },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.QrCode2,
+                                            contentDescription = "Ver / Imprimir etiqueta QR",
+                                            tint = Teal700,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                     IconButton(
                                         onClick = { onEditItem(item) },
                                         modifier = Modifier.size(32.dp)

@@ -6,4 +6,10 @@
     <cache-path
         name="camera_temp"
         path="camera/" />
+    <cache-path
+        name="qr_labels"
+        path="labels/" />
+    <cache-path
+        name="apk_updates"
+        path="updates/" />
 </paths>

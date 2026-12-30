@@ -19,8 +19,8 @@ android {
         applicationId = configuredAppId
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -86,6 +86,10 @@ android {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
@@ -125,6 +129,9 @@ dependencies {
 
     // ML Kit Barcode Scanning (100% offline bundled model)
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+
+    // ZXing for 100% offline QR label generation
+    implementation("com.google.zxing:core:3.5.3")
 
     // JSON Serialization for Offline Backup
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")

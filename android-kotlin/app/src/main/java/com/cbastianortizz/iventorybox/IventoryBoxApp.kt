@@ -6,5 +6,5 @@ import com.cbastianortizz.iventorybox.data.IventoryDatabase
 
 class IventoryBoxApp : Application() {
     val database: IventoryDatabase by lazy { IventoryDatabase.getInstance(this) }
-    val repository: InventoryRepository by lazy { InventoryRepository(database) }
+    val repository: InventoryRepository by lazy { InventoryRepository(database, filesDir) }
 }

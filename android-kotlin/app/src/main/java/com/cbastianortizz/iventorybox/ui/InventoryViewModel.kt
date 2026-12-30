@@ -286,21 +286,21 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
         }
     }
 
-    suspend fun exportBackupJson(): String {
-        return repository.exportBackupJson()
+    suspend fun exportBackupZip(outputStream: java.io.OutputStream): Triple<Int, Int, Int> {
+        return repository.exportBackupZip(outputStream)
     }
 
-    fun importBackupJson(rawJson: String, replaceExisting: Boolean) {
+    fun importBackupBytes(rawBytes: ByteArray, replaceExisting: Boolean) {
         viewModelScope.launch {
             runCatching {
-                repository.importBackupJson(rawJson, replaceExisting)
+                repository.importBackupBytes(rawBytes, replaceExisting)
             }.onSuccess { (itemsCount, movementsCount) ->
                 val modeText = if (replaceExisting) "sobrescrito" else "fusionado"
                 _statusMessage.value =
                     "Respaldo $modeText: $itemsCount artículos y $movementsCount movimientos."
             }.onFailure { err ->
                 _statusMessage.value =
-                    "Error al importar JSON: ${err.message ?: "formato inválido"}"
+                    "Error al importar respaldo: ${err.message ?: "formato inválido"}"
             }
         }
     }
