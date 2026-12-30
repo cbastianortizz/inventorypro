@@ -29,6 +29,17 @@ data class ScannedQrSheetState(
     val matchedBox: StorageBox? = null
 )
 
+sealed interface UndoPayload {
+    data class ItemDeleted(val item: InventoryItem) : UndoPayload
+    data class BoxDeleted(val box: StorageBox, val affectedItems: List<InventoryItem>) : UndoPayload
+}
+
+data class UndoPrompt(
+    val id: Long = System.currentTimeMillis(),
+    val message: String,
+    val payload: UndoPayload
+)
+
 class InventoryViewModel(private val repository: InventoryRepository) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -51,6 +62,12 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _undoPrompt = MutableStateFlow<UndoPrompt?>(null)
+    val undoPrompt: StateFlow<UndoPrompt?> = _undoPrompt.asStateFlow()
+
+    private val _quickScanFeedback = MutableStateFlow<String?>(null)
+    val quickScanFeedback: StateFlow<String?> = _quickScanFeedback.asStateFlow()
 
     val allItems: StateFlow<List<InventoryItem>> = repository.observeAllItems()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -168,6 +185,55 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
         }
     }
 
+    fun handleQuickScan(rawCode: String, delta: Int) {
+        val code = rawCode.trim()
+        if (code.isEmpty()) return
+
+        viewModelScope.launch {
+            val matchedBox = repository.findBoxByQrOrId(code)
+            val byQr = repository.findAllByQr(code)
+            val matched = when {
+                byQr.isNotEmpty() -> byQr
+                matchedBox != null -> repository.findItemsInBox(matchedBox.name)
+                else -> listOfNotNull(repository.findByQrOrId(code))
+            }
+
+            if (matched.size == 1) {
+                val target = matched.first()
+                val note = if (delta > 0) "Escaneo rápido (+1)" else "Escaneo rápido (-1)"
+                val updated = repository.adjustStock(target, delta, note)
+                if (updated != null) {
+                    val sign = if (delta > 0) "+$delta" else "$delta"
+                    _quickScanFeedback.value = "$sign ${updated.name} (Stock: ${updated.quantity})"
+                    _lastScan.value = LastScanInfo(
+                        title = updated.name,
+                        subtitle = "$sign rápido · $code",
+                        badge = "${updated.quantity} uds",
+                        qrCode = code
+                    )
+                }
+            } else if (matched.size > 1) {
+                _quickScanFeedback.value = "Múltiples artículos en este QR — selecciona en detalle"
+                _scannedSheet.value = ScannedQrSheetState(
+                    code = code,
+                    matchedItems = matched,
+                    matchedBox = matchedBox
+                )
+            } else {
+                _quickScanFeedback.value = "QR no registrado ($code)"
+                _scannedSheet.value = ScannedQrSheetState(
+                    code = code,
+                    matchedItems = emptyList(),
+                    matchedBox = matchedBox
+                )
+            }
+        }
+    }
+
+    fun clearQuickScanFeedback() {
+        _quickScanFeedback.value = null
+    }
+
     fun dismissScannedSheet() {
         _scannedSheet.value = null
     }
@@ -225,14 +291,33 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
         }
     }
 
-    fun deleteBox(box: StorageBox) {
+    fun updateStorageBox(oldName: String, updatedBox: StorageBox, onComplete: () -> Unit = {}) {
+        if (updatedBox.name.isBlank()) return
         viewModelScope.launch {
-            repository.deleteBox(box)
+            val saved = repository.updateStorageBox(oldName, updatedBox)
+            if (_selectedBox.value == oldName) {
+                _selectedBox.value = saved.name
+            }
+            _statusMessage.value = "Caja \"${saved.name}\" actualizada"
+            onComplete()
+        }
+    }
+
+    fun deleteStorageBox(box: StorageBox) {
+        viewModelScope.launch {
+            val affected = repository.deleteStorageBox(box)
             if (_selectedBox.value == box.name) {
                 _selectedBox.value = null
             }
-            _statusMessage.value = "Caja \"${box.name}\" eliminada"
+            _undoPrompt.value = UndoPrompt(
+                message = "Caja \"${box.name}\" eliminada",
+                payload = UndoPayload.BoxDeleted(box, affected)
+            )
         }
+    }
+
+    fun deleteBox(box: StorageBox) {
+        deleteStorageBox(box)
     }
 
     fun saveItem(
@@ -282,8 +367,31 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
                     matchedItems = sheet.matchedItems.filterNot { it.id == item.id }
                 )
             }
-            _statusMessage.value = "Artículo \"${item.name}\" eliminado"
+            _undoPrompt.value = UndoPrompt(
+                message = "Artículo \"${item.name}\" eliminado",
+                payload = UndoPayload.ItemDeleted(item)
+            )
         }
+    }
+
+    fun performUndo(prompt: UndoPrompt) {
+        viewModelScope.launch {
+            when (val p = prompt.payload) {
+                is UndoPayload.ItemDeleted -> {
+                    repository.restoreItem(p.item)
+                    _statusMessage.value = "Artículo \"${p.item.name}\" restaurado"
+                }
+                is UndoPayload.BoxDeleted -> {
+                    repository.restoreStorageBox(p.box, p.affectedItems)
+                    _statusMessage.value = "Caja \"${p.box.name}\" restaurada"
+                }
+            }
+            _undoPrompt.value = null
+        }
+    }
+
+    fun clearUndo() {
+        _undoPrompt.value = null
     }
 
     suspend fun exportBackupZip(outputStream: java.io.OutputStream): Triple<Int, Int, Int> {

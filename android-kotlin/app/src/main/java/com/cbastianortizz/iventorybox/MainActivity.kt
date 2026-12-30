@@ -37,8 +37,10 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,6 +69,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.cbastianortizz.iventorybox.data.BoxSize
 import com.cbastianortizz.iventorybox.data.InventoryItem
+import com.cbastianortizz.iventorybox.data.StorageBox
 import com.cbastianortizz.iventorybox.ui.InventoryViewModel
 import com.cbastianortizz.iventorybox.ui.components.BoxFormDialog
 import com.cbastianortizz.iventorybox.ui.components.HistoryModalDialog
@@ -90,6 +93,7 @@ import com.cbastianortizz.iventorybox.ui.theme.Teal50
 import com.cbastianortizz.iventorybox.ui.theme.Teal600
 import com.cbastianortizz.iventorybox.ui.theme.Teal700
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -149,13 +153,21 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
     val lastScan by viewModel.lastScan.collectAsStateWithLifecycle()
     val scannedSheet by viewModel.scannedSheet.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val undoPrompt by viewModel.undoPrompt.collectAsStateWithLifecycle()
+    val quickScanFeedback by viewModel.quickScanFeedback.collectAsStateWithLifecycle()
 
     val availableTags = remember(allItems) {
         allItems.flatMap { it.parsedTags() }.distinct().sorted()
     }
+    val itemsCountByBox = remember(allItems) {
+        allItems.filter { it.locationBox.isNotBlank() }
+            .groupingBy { it.locationBox }
+            .eachCount()
+    }
 
     var showItemDialog by remember { mutableStateOf(false) }
     var showBoxDialog by remember { mutableStateOf(false) }
+    var editingBox by remember { mutableStateOf<StorageBox?>(null) }
     var editingItem by remember { mutableStateOf<InventoryItem?>(null) }
     var prefilledQr by remember { mutableStateOf<String?>(null) }
     var showHistoryDialog by remember { mutableStateOf(false) }
@@ -166,6 +178,23 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
         statusMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             viewModel.clearStatus()
+        }
+    }
+
+    LaunchedEffect(undoPrompt?.id) {
+        val prompt = undoPrompt ?: return@LaunchedEffect
+        val result = withTimeoutOrNull(4000L) {
+            snackbarHostState.showSnackbar(
+                message = prompt.message,
+                actionLabel = "Deshacer",
+                duration = SnackbarDuration.Indefinite
+            )
+        }
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.performUndo(prompt)
+        } else {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            viewModel.clearUndo()
         }
     }
 
@@ -263,6 +292,7 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
             composable(AppTab.INVENTORY.route) {
                 InventoryScreen(
                     items = filteredItems,
+                    allItemsCountByBox = itemsCountByBox,
                     storageBoxes = storageBoxes,
                     searchQuery = searchQuery,
                     selectedBox = selectedBox,
@@ -273,7 +303,15 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
                     onSelectBox = viewModel::onSelectBox,
                     onSelectTag = viewModel::onSelectTag,
                     onSetLowStockOnly = viewModel::setLowStockOnly,
-                    onAddNewBox = { showBoxDialog = true },
+                    onAddNewBox = {
+                        editingBox = null
+                        showBoxDialog = true
+                    },
+                    onEditBox = { box ->
+                        editingBox = box
+                        showBoxDialog = true
+                    },
+                    onDeleteBox = viewModel::deleteStorageBox,
                     onPrintBoxQr = { box ->
                         val sub = if (box.size == BoxSize.PERSONALIZADA && box.customDimensions.isNotBlank()) {
                             "${box.size.label} (${box.customDimensions})"
@@ -315,7 +353,10 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
             composable(AppTab.SCAN.route) {
                 ScanScreen(
                     scannerPaused = scannerPaused,
-                    onQrDetected = viewModel::handleQrDetected
+                    quickScanFeedback = quickScanFeedback,
+                    onClearQuickFeedback = viewModel::clearQuickScanFeedback,
+                    onQrDetected = viewModel::handleQrDetected,
+                    onQuickScan = viewModel::handleQuickScan
                 )
             }
 
@@ -400,17 +441,38 @@ private fun IventoryBoxRoot(viewModel: InventoryViewModel) {
     }
 
     if (showBoxDialog) {
+        val currentEditing = editingBox
         BoxFormDialog(
-            onDismiss = { showBoxDialog = false },
+            initialBox = currentEditing,
+            onDismiss = {
+                showBoxDialog = false
+                editingBox = null
+            },
             onSave = { boxName, boxSize, dims, colorHex, boxNotes ->
-                viewModel.saveBox(
-                    name = boxName,
-                    size = boxSize,
-                    customDimensions = dims,
-                    colorHex = colorHex,
-                    notes = boxNotes
-                ) {
-                    showBoxDialog = false
+                if (currentEditing == null) {
+                    viewModel.saveBox(
+                        name = boxName,
+                        size = boxSize,
+                        customDimensions = dims,
+                        colorHex = colorHex,
+                        notes = boxNotes
+                    ) {
+                        showBoxDialog = false
+                    }
+                } else {
+                    viewModel.updateStorageBox(
+                        oldName = currentEditing.name,
+                        updatedBox = currentEditing.copy(
+                            name = boxName.trim(),
+                            size = boxSize,
+                            customDimensions = if (boxSize == BoxSize.PERSONALIZADA) dims.trim() else "",
+                            colorHex = colorHex,
+                            notes = boxNotes.trim()
+                        )
+                    ) {
+                        showBoxDialog = false
+                        editingBox = null
+                    }
                 }
             }
         )
@@ -476,7 +538,7 @@ private fun CompactBrandHeader(onQuickBackupClick: () -> Unit) {
                             )
                         }
                         Text(
-                            text = "100% Offline · Local | V1.0 · Nativa",
+                            text = "100% Offline · Local | V${BuildConfig.VERSION_NAME} · Nativa",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
                             color = Teal700,

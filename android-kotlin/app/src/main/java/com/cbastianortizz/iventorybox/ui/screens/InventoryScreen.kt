@@ -1,6 +1,8 @@
 package com.cbastianortizz.iventorybox.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
@@ -35,6 +38,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -73,9 +77,11 @@ import com.cbastianortizz.iventorybox.ui.theme.Teal50
 import com.cbastianortizz.iventorybox.ui.theme.Teal600
 import com.cbastianortizz.iventorybox.ui.theme.Teal700
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun InventoryScreen(
     items: List<InventoryItem>,
+    allItemsCountByBox: Map<String, Int>,
     storageBoxes: List<StorageBox>,
     searchQuery: String,
     selectedBox: String?,
@@ -87,6 +93,8 @@ fun InventoryScreen(
     onSelectTag: (String?) -> Unit,
     onSetLowStockOnly: (Boolean) -> Unit,
     onAddNewBox: () -> Unit,
+    onEditBox: (StorageBox) -> Unit,
+    onDeleteBox: (StorageBox) -> Unit,
     onPrintBoxQr: (StorageBox) -> Unit,
     onAddNewItem: () -> Unit,
     onEditItem: (InventoryItem) -> Unit,
@@ -96,6 +104,8 @@ fun InventoryScreen(
     modifier: Modifier = Modifier
 ) {
     var pendingDelete by remember { mutableStateOf<InventoryItem?>(null) }
+    var activeBoxMenu by remember { mutableStateOf<StorageBox?>(null) }
+    var pendingDeleteBox by remember { mutableStateOf<StorageBox?>(null) }
 
     Column(
         modifier = modifier
@@ -200,29 +210,34 @@ fun InventoryScreen(
                 val selected = selectedBox.equals(box.name, ignoreCase = true)
                 val accent = parseBoxColor(box.colorHex)
                 Surface(
-                    onClick = { onSelectBox(box.name) },
                     shape = RoundedCornerShape(14.dp),
                     color = if (selected) Teal50 else Color.White,
                     border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) Teal600 else Slate200),
-                    modifier = Modifier.width(156.dp)
+                    modifier = Modifier
+                        .width(184.dp)
+                        .combinedClickable(
+                            onClick = { onSelectBox(box.name) },
+                            onLongClick = { activeBoxMenu = box }
+                        )
                 ) {
                     Row(
-                        modifier = Modifier.padding(8.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         BoxSizeVisualPlaceholder(
                             boxSize = box.size,
                             accentColor = accent,
-                            containerSize = 34.dp
+                            containerSize = 36.dp
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = box.name,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
+                                lineHeight = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Slate900,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -238,13 +253,13 @@ fun InventoryScreen(
                             )
                         }
                         IconButton(
-                            onClick = { onPrintBoxQr(box) },
+                            onClick = { activeBoxMenu = box },
                             modifier = Modifier.size(26.dp)
                         ) {
                             Icon(
-                                Icons.Rounded.QrCode2,
-                                contentDescription = "Ver / Imprimir etiqueta QR",
-                                tint = Teal700,
+                                Icons.Rounded.MoreVert,
+                                contentDescription = "Opciones de caja",
+                                tint = Slate500,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -504,6 +519,91 @@ fun InventoryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
+                    Text("Cancelar", color = Slate700)
+                }
+            }
+        )
+    }
+
+    activeBoxMenu?.let { box ->
+        AlertDialog(
+            onDismissRequest = { activeBoxMenu = null },
+            title = { Text(box.name, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            activeBoxMenu = null
+                            onEditBox(box)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = Slate700, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Editar caja", color = Slate900)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            activeBoxMenu = null
+                            onPrintBoxQr(box)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = Teal700, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Ver / Imprimir etiqueta QR", color = Teal700)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            activeBoxMenu = null
+                            pendingDeleteBox = box
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Red600.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = Red600, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Eliminar caja", color = Red600)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { activeBoxMenu = null }) {
+                    Text("Cerrar", color = Slate700)
+                }
+            }
+        )
+    }
+
+    pendingDeleteBox?.let { box ->
+        val assignedCount = allItemsCountByBox[box.name] ?: 0
+        AlertDialog(
+            onDismissRequest = { pendingDeleteBox = null },
+            title = { Text("Eliminar caja", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    if (assignedCount > 0) {
+                        "\"${box.name}\" tiene $assignedCount artículo(s) asignados. Si la eliminas, los artículos NO se borrarán y quedarán como \"Sin caja\"."
+                    } else {
+                        "¿Seguro que deseas eliminar la caja \"${box.name}\"?"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteBox(box)
+                        pendingDeleteBox = null
+                    }
+                ) {
+                    Text("Eliminar", color = Red600, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteBox = null }) {
                     Text("Cancelar", color = Slate700)
                 }
             }

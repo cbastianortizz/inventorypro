@@ -103,8 +103,42 @@ class InventoryRepository(
         return box
     }
 
+    suspend fun updateStorageBox(oldName: String, updatedBox: StorageBox): StorageBox {
+        db.withTransaction {
+            boxDao.upsert(updatedBox)
+            if (oldName.isNotBlank() && oldName != updatedBox.name) {
+                itemDao.renameLocationBox(oldName, updatedBox.name)
+            }
+        }
+        return updatedBox
+    }
+
+    suspend fun deleteStorageBox(box: StorageBox): List<InventoryItem> {
+        val affected = itemDao.findByLocationBox(box.name)
+        db.withTransaction {
+            if (affected.isNotEmpty()) {
+                itemDao.clearLocationBox(box.name)
+            }
+            boxDao.delete(box)
+        }
+        return affected
+    }
+
+    suspend fun restoreStorageBox(box: StorageBox, affectedItems: List<InventoryItem>) {
+        db.withTransaction {
+            boxDao.upsert(box)
+            if (affectedItems.isNotEmpty()) {
+                itemDao.upsertAll(affectedItems.map { it.copy(locationBox = box.name) })
+            }
+        }
+    }
+
+    suspend fun restoreItem(item: InventoryItem) {
+        itemDao.upsert(item)
+    }
+
     suspend fun deleteBox(box: StorageBox) {
-        boxDao.delete(box)
+        deleteStorageBox(box)
     }
 
     suspend fun saveItem(
@@ -201,9 +235,6 @@ class InventoryRepository(
 
     suspend fun deleteItem(item: InventoryItem) {
         itemDao.delete(item)
-        if (!item.photoUri.isNullOrBlank()) {
-            cleanupOrphanPhotos()
-        }
     }
 
     suspend fun cleanupOrphanPhotos() = withContext(Dispatchers.IO) {
@@ -363,34 +394,24 @@ class InventoryRepository(
     }
 
     suspend fun seedIfEmpty() {
+        cleanupOrphanPhotos()
         val hasItems = itemDao.count() > 0
         val hasBoxes = boxDao.count() > 0
         if (hasItems && hasBoxes) return
 
         val now = System.currentTimeMillis()
-        val cajaHerramientasId = "11111111-1111-4111-8111-111111111101"
-        val baldeElectricidadId = "11111111-1111-4111-8111-111111111102"
-        val cajaHerramientasQr = "inv://c/$cajaHerramientasId"
-        val baldeElectricidadQr = "inv://c/$baldeElectricidadId"
+        val cajaPrincipalId = "11111111-1111-4111-8111-111111111101"
+        val cajaPrincipalQr = "inv://c/$cajaPrincipalId"
 
         val initialBoxes = listOf(
             StorageBox(
-                id = cajaHerramientasId,
-                name = "Caja Roja Herramientas",
+                id = cajaPrincipalId,
+                name = "Caja Principal",
                 size = BoxSize.MEDIANA,
-                qrCode = cajaHerramientasQr,
-                colorHex = "#DC2626",
-                notes = "Estante superior del garaje",
+                qrCode = cajaPrincipalQr,
+                colorHex = "#0D9488",
+                notes = "Estante principal",
                 createdAt = now - 6000
-            ),
-            StorageBox(
-                id = baldeElectricidadId,
-                name = "Balde Azul Electricidad",
-                size = BoxSize.GRANDE,
-                qrCode = baldeElectricidadQr,
-                colorHex = "#0284C7",
-                notes = "Bajo la mesa de trabajo",
-                createdAt = now - 5500
             )
         )
 
@@ -404,68 +425,35 @@ class InventoryRepository(
             InventoryItem(
                 id = "21111111-1111-4111-8111-111111111101",
                 name = "Destornillador Phillips #2",
-                qrCode = cajaHerramientasQr,
+                qrCode = cajaPrincipalQr,
                 tags = "#herramienta #manual #taller",
                 quantity = 2,
                 minStock = 1,
-                locationBox = "Caja Roja Herramientas",
-                notes = "Estante superior del garaje · Acero",
+                locationBox = "Caja Principal",
+                notes = "Estante principal · Acero",
                 updatedAt = now - 5000
             ),
             InventoryItem(
                 id = "21111111-1111-4111-8111-111111111102",
-                name = "Llave Inglesa Ajustable 10\"",
-                qrCode = cajaHerramientasQr,
-                tags = "#herramienta #plomeria #tuercas",
-                quantity = 1,
-                minStock = 1,
-                locationBox = "Caja Roja Herramientas",
-                notes = "Estante superior del garaje · Plateado",
-                updatedAt = now - 4000
-            ),
-            InventoryItem(
-                id = "21111111-1111-4111-8111-111111111103",
                 name = "Cinta Métrica 5m",
-                qrCode = cajaHerramientasQr,
+                qrCode = cajaPrincipalQr,
                 tags = "#medicion #carpinteria",
                 quantity = 1,
                 minStock = 1,
-                locationBox = "Caja Roja Herramientas",
+                locationBox = "Caja Principal",
                 notes = "Amarillo · Carpintería",
                 updatedAt = now - 3000
             ),
             InventoryItem(
-                id = "21111111-1111-4111-8111-111111111104",
+                id = "21111111-1111-4111-8111-111111111103",
                 name = "Cinta Aislante Negra",
-                qrCode = baldeElectricidadQr,
-                tags = "#electricidad #aislamiento #cables",
+                qrCode = cajaPrincipalQr,
+                tags = "#electricidad #cables",
                 quantity = 4,
                 minStock = 2,
-                locationBox = "Balde Azul Electricidad",
-                notes = "Bajo la mesa de trabajo · PVC",
+                locationBox = "Caja Principal",
+                notes = "PVC aislante",
                 updatedAt = now - 2000
-            ),
-            InventoryItem(
-                id = "21111111-1111-4111-8111-111111111105",
-                name = "Multímetro Digital",
-                qrCode = baldeElectricidadQr,
-                tags = "#electricidad #diagnostico #voltaje",
-                quantity = 1,
-                minStock = 1,
-                locationBox = "Balde Azul Electricidad",
-                notes = "Bajo la mesa de trabajo",
-                updatedAt = now - 1000
-            ),
-            InventoryItem(
-                id = "21111111-1111-4111-8111-111111111106",
-                name = "Cable HDMI Trenzado 2m",
-                qrCode = baldeElectricidadQr,
-                tags = "#cables #video #oficina",
-                quantity = 0,
-                minStock = 1,
-                locationBox = "Balde Azul Electricidad",
-                notes = "Reponer pronto",
-                updatedAt = now
             )
         )
 

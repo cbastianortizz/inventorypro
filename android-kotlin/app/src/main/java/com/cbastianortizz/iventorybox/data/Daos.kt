@@ -91,6 +91,12 @@ interface InventoryItemDao {
     @Delete
     suspend fun delete(item: InventoryItem)
 
+    @Query("UPDATE inventory_items SET locationBox = :newName WHERE locationBox = :oldName")
+    suspend fun renameLocationBox(oldName: String, newName: String)
+
+    @Query("UPDATE inventory_items SET locationBox = '' WHERE locationBox = :boxName")
+    suspend fun clearLocationBox(boxName: String)
+
     @Query("DELETE FROM inventory_items")
     suspend fun deleteAll()
 }

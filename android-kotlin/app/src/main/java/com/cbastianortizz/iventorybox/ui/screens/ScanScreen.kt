@@ -1,5 +1,6 @@
 package com.cbastianortizz.iventorybox.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,19 +32,46 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cbastianortizz.iventorybox.ui.components.QrScannerBox
+import com.cbastianortizz.iventorybox.ui.theme.Amber600
 import com.cbastianortizz.iventorybox.ui.theme.Sky600
 import com.cbastianortizz.iventorybox.ui.theme.Slate200
 import com.cbastianortizz.iventorybox.ui.theme.Slate400
 import com.cbastianortizz.iventorybox.ui.theme.Slate900
 import com.cbastianortizz.iventorybox.ui.theme.Teal600
+import kotlinx.coroutines.delay
+
+enum class ScanMode(val label: String) {
+    DETAIL("Detalle"),
+    QUICK_ADD("+1 Rápido"),
+    QUICK_SUBTRACT("-1 Rápido")
+}
 
 @Composable
 fun ScanScreen(
     scannerPaused: Boolean,
+    quickScanFeedback: String?,
+    onClearQuickFeedback: () -> Unit,
     onQrDetected: (String) -> Unit,
+    onQuickScan: (String, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var manualCode by remember { mutableStateOf("") }
+    var scanMode by remember { mutableStateOf(ScanMode.DETAIL) }
+
+    LaunchedEffect(quickScanFeedback) {
+        if (quickScanFeedback != null) {
+            delay(2500L)
+            onClearQuickFeedback()
+        }
+    }
+
+    val handleCode: (String) -> Unit = { code ->
+        when (scanMode) {
+            ScanMode.DETAIL -> onQrDetected(code)
+            ScanMode.QUICK_ADD -> onQuickScan(code, 1)
+            ScanMode.QUICK_SUBTRACT -> onQuickScan(code, -1)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -51,26 +80,70 @@ fun ScanScreen(
     ) {
         QrScannerBox(
             paused = scannerPaused,
-            onQrScanned = onQrDetected,
+            onQrScanned = handleCode,
             modifier = Modifier.fillMaxSize(),
             torchBottomPadding = 96.dp
         )
 
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = Slate900.copy(alpha = 0.78f),
+        Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 12.dp)
+                .padding(top = 12.dp, start = 16.dp, end = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "Apunta a la etiqueta QR · 100% Offline",
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-            )
+            // Scan mode selector: Detalle | +1 Rápido | -1 Rápido
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Slate900.copy(alpha = 0.84f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ScanMode.entries.forEach { mode ->
+                        val selected = scanMode == mode
+                        val pillColor = when {
+                            !selected -> Color.Transparent
+                            mode == ScanMode.QUICK_ADD -> Teal600
+                            mode == ScanMode.QUICK_SUBTRACT -> Amber600
+                            else -> Sky600
+                        }
+                        Surface(
+                            onClick = { scanMode = mode },
+                            shape = RoundedCornerShape(999.dp),
+                            color = pillColor
+                        ) {
+                            Text(
+                                text = mode.label,
+                                color = if (selected) Color.White else Color(0xFFCBD5E1),
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (quickScanFeedback != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Teal600.copy(alpha = 0.94f),
+                    shadowElevation = 4.dp
+                ) {
+                    Text(
+                        text = quickScanFeedback,
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
         }
 
         Surface(
@@ -115,7 +188,7 @@ fun ScanScreen(
                         onClick = {
                             val code = manualCode.trim()
                             if (code.isNotEmpty()) {
-                                onQrDetected(code)
+                                handleCode(code)
                                 manualCode = ""
                             }
                         },

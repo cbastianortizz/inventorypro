@@ -11,11 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AllInbox
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Inventory
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Straighten
-import androidx.compose.material.icons.rounded.ViewInAr
+import androidx.compose.material.icons.rounded.Warehouse
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -102,10 +103,10 @@ fun BoxSizeVisualPlaceholder(
     modifier: Modifier = Modifier
 ) {
     val (icon, iconScale) = when (boxSize) {
-        BoxSize.PEQUENA -> Icons.Rounded.Inventory2 to 0.42f
+        BoxSize.PEQUENA -> Icons.Rounded.Inbox to 0.46f
         BoxSize.MEDIANA -> Icons.Rounded.Inventory2 to 0.56f
-        BoxSize.GRANDE -> Icons.Rounded.AllInbox to 0.64f
-        BoxSize.EXTRA_GRANDE -> Icons.Rounded.ViewInAr to 0.72f
+        BoxSize.GRANDE -> Icons.Rounded.Inventory to 0.64f
+        BoxSize.EXTRA_GRANDE -> Icons.Rounded.Warehouse to 0.68f
         BoxSize.PERSONALIZADA -> Icons.Rounded.Straighten to 0.56f
     }
 
@@ -113,7 +114,7 @@ fun BoxSizeVisualPlaceholder(
         modifier = modifier
             .size(containerSize)
             .clip(RoundedCornerShape(12.dp))
-            .background(accentColor.copy(alpha = 0.12f)),
+            .background(accentColor.copy(alpha = 0.14f)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
