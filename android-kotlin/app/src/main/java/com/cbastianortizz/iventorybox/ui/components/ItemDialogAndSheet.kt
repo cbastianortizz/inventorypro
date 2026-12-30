@@ -749,7 +749,7 @@ fun BoxFormDialog(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Guardar caja", fontWeight = FontWeight.SemiBold)
+                        Text("Guardar", fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
             }

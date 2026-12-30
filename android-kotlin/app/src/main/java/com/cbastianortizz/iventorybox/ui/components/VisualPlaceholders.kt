@@ -11,12 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Inbox
-import androidx.compose.material.icons.rounded.Inventory
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Straighten
-import androidx.compose.material.icons.rounded.Warehouse
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -102,13 +98,16 @@ fun BoxSizeVisualPlaceholder(
     containerSize: Dp = 44.dp,
     modifier: Modifier = Modifier
 ) {
-    val (icon, iconScale) = when (boxSize) {
-        BoxSize.PEQUENA -> Icons.Rounded.Inbox to 0.46f
-        BoxSize.MEDIANA -> Icons.Rounded.Inventory2 to 0.56f
-        BoxSize.GRANDE -> Icons.Rounded.Inventory to 0.64f
-        BoxSize.EXTRA_GRANDE -> Icons.Rounded.Warehouse to 0.68f
-        BoxSize.PERSONALIZADA -> Icons.Rounded.Straighten to 0.56f
+    val targetDp = when (boxSize) {
+        BoxSize.PEQUENA -> 18f
+        BoxSize.MEDIANA -> 24f
+        BoxSize.GRANDE -> 30f
+        BoxSize.EXTRA_GRANDE -> 36f
+        BoxSize.PERSONALIZADA -> 26f
     }
+    val scaledIconSize = (targetDp * (containerSize.value / 44f))
+        .coerceAtMost(containerSize.value * 0.86f)
+        .dp
 
     Box(
         modifier = modifier
@@ -117,11 +116,23 @@ fun BoxSizeVisualPlaceholder(
             .background(accentColor.copy(alpha = 0.14f)),
         contentAlignment = Alignment.Center
     ) {
+        if (boxSize == BoxSize.PERSONALIZADA) {
+            Canvas(modifier = Modifier.fillMaxSize().padding(1.5.dp)) {
+                drawRoundRect(
+                    color = accentColor.copy(alpha = 0.7f),
+                    cornerRadius = CornerRadius(10.5.dp.toPx()),
+                    style = Stroke(
+                        width = 1.5.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                    )
+                )
+            }
+        }
         Icon(
-            imageVector = icon,
+            imageVector = Icons.Rounded.Inventory2,
             contentDescription = boxSize.label,
             tint = accentColor,
-            modifier = Modifier.size(containerSize * iconScale)
+            modifier = Modifier.size(scaledIconSize)
         )
     }
 }
