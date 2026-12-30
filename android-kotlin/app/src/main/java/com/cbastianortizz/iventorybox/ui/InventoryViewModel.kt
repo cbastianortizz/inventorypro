@@ -147,18 +147,21 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
         _lowStockOnly.value = false
     }
 
+    private suspend fun resolveScanMatches(code: String): Pair<StorageBox?, List<InventoryItem>> {
+        val matchedBox = repository.findBoxByQrOrId(code)
+        val byQr = repository.findAllByQr(code)
+        val byBox = matchedBox?.let { repository.findItemsInBox(it.name) }.orEmpty()
+        val byId = listOfNotNull(repository.findByQrOrId(code))
+        val combined = (byQr + byBox + byId).distinctBy { it.id }
+        return matchedBox to combined
+    }
+
     fun handleQrDetected(rawCode: String) {
         val code = rawCode.trim()
         if (code.isEmpty()) return
 
         viewModelScope.launch {
-            val matchedBox = repository.findBoxByQrOrId(code)
-            val byQr = repository.findAllByQr(code)
-            val matched = when {
-                byQr.isNotEmpty() -> byQr
-                matchedBox != null -> repository.findItemsInBox(matchedBox.name)
-                else -> listOfNotNull(repository.findByQrOrId(code))
-            }
+            val (matchedBox, matched) = resolveScanMatches(code)
 
             if (matched.isNotEmpty() || matchedBox != null) {
                 val boxName = matchedBox?.name ?: matched.firstOrNull()?.locationBox?.takeIf { it.isNotBlank() }
@@ -190,13 +193,7 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
         if (code.isEmpty()) return
 
         viewModelScope.launch {
-            val matchedBox = repository.findBoxByQrOrId(code)
-            val byQr = repository.findAllByQr(code)
-            val matched = when {
-                byQr.isNotEmpty() -> byQr
-                matchedBox != null -> repository.findItemsInBox(matchedBox.name)
-                else -> listOfNotNull(repository.findByQrOrId(code))
-            }
+            val (matchedBox, matched) = resolveScanMatches(code)
 
             if (matched.size == 1) {
                 val target = matched.first()
@@ -240,13 +237,7 @@ class InventoryViewModel(private val repository: InventoryRepository) : ViewMode
 
     fun refreshScannedSheet(code: String) {
         viewModelScope.launch {
-            val matchedBox = repository.findBoxByQrOrId(code)
-            val byQr = repository.findAllByQr(code)
-            val matched = when {
-                byQr.isNotEmpty() -> byQr
-                matchedBox != null -> repository.findItemsInBox(matchedBox.name)
-                else -> listOfNotNull(repository.findByQrOrId(code))
-            }
+            val (matchedBox, matched) = resolveScanMatches(code)
             _scannedSheet.value = ScannedQrSheetState(
                 code = code,
                 matchedItems = matched,

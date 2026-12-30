@@ -136,6 +136,7 @@ fun ItemFormDialog(
         )
     }
     var locationBox by remember(initialItem) { mutableStateOf(initialItem?.locationBox ?: "") }
+    var customQrEdited by remember(initialItem, prefilledQr) { mutableStateOf(false) }
     var tags by remember(initialItem) { mutableStateOf(initialItem?.tags ?: "") }
     var quantityText by remember(initialItem) { mutableStateOf((initialItem?.quantity ?: 1).toString()) }
     var minStockText by remember(initialItem) { mutableStateOf((initialItem?.minStock ?: 1).toString()) }
@@ -330,7 +331,12 @@ fun ItemFormDialog(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Slate500,
-                                modifier = Modifier.clickable { locationBox = "" }
+                                modifier = Modifier.clickable {
+                                    locationBox = ""
+                                    if (!customQrEdited && prefilledQr == null) {
+                                        qrCode = "inv://c/${UUID.randomUUID()}"
+                                    }
+                                }
                             )
                         }
                     }
@@ -377,7 +383,17 @@ fun ItemFormDialog(
                             val accent = parseBoxColor(box.colorHex)
                             Surface(
                                 onClick = {
-                                    locationBox = if (selected) "" else box.name
+                                    if (selected) {
+                                        locationBox = ""
+                                        if (!customQrEdited && prefilledQr == null) {
+                                            qrCode = "inv://c/${UUID.randomUUID()}"
+                                        }
+                                    } else {
+                                        locationBox = box.name
+                                        if (!customQrEdited && box.qrCode.isNotBlank()) {
+                                            qrCode = box.qrCode
+                                        }
+                                    }
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (selected) Teal50 else Color.White,
@@ -425,7 +441,10 @@ fun ItemFormDialog(
 
                 OutlinedTextField(
                     value = qrCode,
-                    onValueChange = { qrCode = it },
+                    onValueChange = {
+                        qrCode = it
+                        customQrEdited = true
+                    },
                     label = { Text("Código QR") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
@@ -558,6 +577,9 @@ fun ItemFormDialog(
             onSave = { boxName, boxSize, dims, colorHex, boxNotes ->
                 onCreateBox(boxName, boxSize, dims, colorHex, boxNotes) { created ->
                     locationBox = created.name
+                    if (!customQrEdited && created.qrCode.isNotBlank()) {
+                        qrCode = created.qrCode
+                    }
                     showCreateBoxDialog = false
                 }
             }
